@@ -1,5 +1,5 @@
 <?php
-date_default_timezone_set('Asia/Jakarta');
+require_once __DIR__ . '/_pegawai.php';
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -19,10 +19,6 @@ function ikon($nama) {
         . ($p[$nama] ?? '') . '</svg>';
 }
 
-/* ===== Data contoh (nanti ganti dengan data dari database) ===== */
-
-$pegawai = ['nama' => 'Siti Amelia', 'peran' => 'Pegawai', 'inisial' => 'SA', 'salon' => 'Luna Salon'];
-
 $menu = [
     ['dashboard.php',        'Dashboard',        'home',    false],
     ['detail_booking.php',   'Pesanan Masuk',    'daftar',  false],
@@ -31,16 +27,17 @@ $menu = [
     ['profil.php',           'Profil',           'user',    true],
 ];
 
+/* data akun: dari tabel pegawai (nama_pegawai, email, no_hp, alamat) */
 $akun = [
-    'nama'    => 'Siti Amelia',
-    'telepon' => '081234567890',
-    'email'   => 'siti@gmail.com',
-    'alamat'  => 'Jl. Mawar No. 10',
-    'jabatan' => 'Pegawai',
+    'nama'    => $PG['nama_pegawai'],
+    'telepon' => $PG['no_hp'] ?? '',
+    'email'   => $PG['email'] ?? '',
+    'alamat'  => $PG['alamat'] ?? '',
+    'jabatan' => !empty($PG['specialist']) ? $PG['specialist'] : 'Pegawai',
 ];
 
-/* status hari ini: hanya ditampilkan, diisi dari presensi di Dashboard (true = sudah presensi / Aktif) */
-$sudahPresensi = false;
+/* status hari ini: Aktif bila sudah presensi di Dashboard */
+$sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -54,7 +51,6 @@ $sudahPresensi = false;
     <!-- CSS Terpadu Matching Admin & Customer -->
     <link rel="stylesheet" href="../admin/css/admin.css">
     <link rel="stylesheet" href="pegawai.css">
-    <!-- Halaman ini berdiri sendiri: semua gaya ada di blok
 </head>
 <body class="ad-body">
 
@@ -181,22 +177,22 @@ $sudahPresensi = false;
 
                         <div class="ad-field">
                             <label for="nama">Nama Lengkap</label>
-                            <input type="text" id="nama" value="<?= e($akun['nama']) ?>">
+                            <input type="text" id="nama" name="nama" value="<?= e($akun['nama']) ?>">
                         </div>
 
                         <div class="ad-field">
                             <label for="telepon">No. Telepon</label>
-                            <input type="text" id="telepon" value="<?= e($akun['telepon']) ?>">
+                            <input type="text" id="telepon" name="telepon" value="<?= e($akun['telepon']) ?>">
                         </div>
 
                         <div class="ad-field">
                             <label for="email">Email</label>
-                            <input type="email" id="email" value="<?= e($akun['email']) ?>">
+                            <input type="email" id="email" name="email" value="<?= e($akun['email']) ?>">
                         </div>
 
                         <div class="ad-field">
                             <label for="alamat">Alamat</label>
-                            <textarea id="alamat"><?= e($akun['alamat']) ?></textarea>
+                            <textarea id="alamat" name="alamat"><?= e($akun['alamat']) ?></textarea>
                         </div>
 
                     </div>
@@ -248,7 +244,7 @@ $sudahPresensi = false;
                     <div class="ad-field" style="max-width:480px">
                         <label for="password">Password Baru</label>
                         <div class="ad-sandi">
-                            <input type="password" id="password" placeholder="Minimal 8 karakter" autocomplete="new-password">
+                            <input type="password" id="password" name="password" placeholder="Minimal 8 karakter" autocomplete="new-password">
                             <button type="button" class="ad-btn kedua" id="btnLihat">Lihat</button>
                         </div>
                     </div>
@@ -289,7 +285,20 @@ function simpanProfil(e) {
         return false;
     }
 
-    alert("Perubahan profil berhasil disimpan.");
+    const f = new FormData();
+    ["nama", "telepon", "email", "alamat", "password"].forEach(function (k) {
+        f.append(k, document.getElementById(k).value);
+    });
+
+    fetch("simpan_profil.php", { method: "POST", body: f, credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+            if (!j.ok) { alert(j.pesan || "Gagal menyimpan."); return; }
+            alert("Perubahan profil berhasil disimpan.");
+            location.reload();
+        })
+        .catch(function () { alert("Tidak dapat terhubung ke server."); });
+
     return false;
 
 }

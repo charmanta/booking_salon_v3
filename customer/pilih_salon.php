@@ -9,36 +9,32 @@ $page_title   = 'Pilih Salon';
 $current_page = 'pilih_salon.php';
 $body_class   = 'p-pilih';
 
-$daftarSalon = [
-    [
-        'nama'      => 'Luna Salon',
-        'gambar'    => '../assets/images/hair_left2.jpg',
-        'kota_jam'  => 'Bandung · 09.00–20.00',
-        'alamat'    => 'Jl. Merdeka No. 25, Bandung',
-        'fasilitas' => ['WiFi', 'AC', 'Parkir', 'Ruang Tunggu'],
-    ],
-    [
-        'nama'      => 'Salon Anggun',
-        'gambar'    => '../assets/images/hair_center2.jpg',
-        'kota_jam'  => 'Jakarta · 10.00–21.00',
-        'alamat'    => 'Jl. Sudirman No. 18, Jakarta',
-        'fasilitas' => ['WiFi', 'AC', 'Parkir', 'Toilet'],
-    ],
-    [
-        'nama'      => 'Ayu Salon',
-        'gambar'    => '../assets/images/hair_right2.jpg',
-        'kota_jam'  => 'Surabaya · 09.00–19.00',
-        'alamat'    => 'Jl. Diponegoro No. 10, Surabaya',
-        'fasilitas' => ['WiFi', 'AC', 'Parkir', 'Toilet'],
-    ],
-    [
-        'nama'      => 'Glow Hair Studio',
-        'gambar'    => '../assets/images/products.jpg',
-        'kota_jam'  => 'Jakarta · 09.00–20.00',
-        'alamat'    => 'Jl. Kemang Raya No. 8, Jakarta',
-        'fasilitas' => ['Hair Spa', 'Coloring', 'AC'],
-    ],
-];
+require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/../koneksi.php';   // pastikan $pdo tersedia
+
+$page_title   = 'Pilih Salon';
+$current_page = 'pilih_salon.php';
+$body_class   = 'p-pilih';
+
+// fasilitas dikelompokkan per salon
+$fasilitas = [];
+foreach ($pdo->query("SELECT id_salon, nama_fasilitas FROM fasilitas ORDER BY id_fasilitas") as $f) {
+    $fasilitas[$f['id_salon']][] = $f['nama_fasilitas'];
+}
+
+// daftar salon, bentuknya dibuat sama seperti array lamamu
+$daftarSalon = [];
+foreach ($pdo->query("SELECT * FROM salon ORDER BY id_salon") as $row) {
+    $jam = trim($row['jam_operasional'] ?? '');
+    $daftarSalon[] = [
+        'id'        => (int)$row['id_salon'],
+        'nama'      => $row['nama_salon'],
+        'gambar'    => '../' . ($row['foto'] ?: 'assets/images/luna_salon.jpg'),
+        'kota_jam'  => $row['kota'] . ($jam !== '' ? ' · ' . $jam : ''),
+        'alamat'    => $row['alamat'],
+        'fasilitas' => $fasilitas[$row['id_salon']] ?? [],
+    ];
+}
 
 // Script carousel (tombol geser + drag). Perpindahan halaman TIDAK lewat JS.
 $extra_js = '
@@ -124,10 +120,10 @@ require __DIR__ . '/includes/header.php';
 
                     <!-- Link biasa langsung ke halaman reservasi -->
                     <a class="btn-pilih-salon"
-                       href="booking.php?salon=<?= urlencode($s['nama']) ?>"
-                       draggable="false">
-                        Pilih Salon &rarr;
-                    </a>
+   href="booking.php?id_salon=<?= (int)$s['id'] ?>"
+   draggable="false">
+    Pilih Salon &rarr;
+</a>
                 </div>
             </article>
         <?php endforeach; ?>

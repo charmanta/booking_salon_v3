@@ -1,16 +1,15 @@
 <?php
-date_default_timezone_set('Asia/Jakarta');
-
-if (!function_exists('mb_substr')) {
-    function mb_substr($str, $start, $length = null, $encoding = null) {
-        return $length === null ? substr($str, $start) : substr($str, $start, $length);
-    }
-}
-if (!function_exists('mb_strtoupper')) {
-    function mb_strtoupper($str, $encoding = null) {
-        return strtoupper($str);
-    }
-}
+/* =====================================================================
+   RESERVIN — PESANAN MASUK (Pegawai/detail_booking.php)
+   Daftar pesanan pelanggan yang perlu diverifikasi dan dikonfirmasi.
+   - Tab filter: Semua / Menunggu Konfirmasi / Dikonfirmasi / Ditolak
+   - Kartu pesanan + bukti transfer
+   - "Lihat Order & Konfirmasi" membuka rincian + tombol terima/tolak
+   - Data dari database; Terima/Tolak disimpan lewat proses_pesanan.php
+   - Pesanan baru terdeteksi otomatis (cek ulang tiap 20 detik)
+   Sidebar & header memakai CSS/JS bersama yang sama dengan dashboard.php
+   ===================================================================== */
+require_once __DIR__ . '/_pegawai.php';
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -24,150 +23,36 @@ function ikon($nama) {
         'logout'   => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
         'turun'    => '<path d="M6 9l6 6 6-6"/>',
         'menu'     => '<path d="M4 6h16M4 12h10M4 18h16"/>',
+        'lonceng'  => '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+        'kalender' => '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
         'kembali'  => '<path d="M19 12H5M11 6l-6 6 6 6"/>',
         'cek'      => '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
         'tutup'    => '<path d="M6 6l12 12M18 6L6 18"/>',
-        'daftar'   => '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
         'gambar'   => '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.800"/><path d="M21 16l-5-5-8 8"/>',
-        'lonceng'  => '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
-        'mata'     => '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
         'jam'      => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-        'telepon'  => '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
-        'filter'   => '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
-        'kilau'    => '<path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>',
+        'telepon'  => '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+        'mata'     => '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+        'kilau'    => '<path d="M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
     ];
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         . ($p[$nama] ?? '') . '</svg>';
 }
 
-function rupiah($n) { return 'Rp ' . number_format((int)$n, 0, ',', '.'); }
-
-/* Profil Pegawai */
-$pegawai = ['nama' => 'Siti Amelia', 'peran' => 'Pegawai', 'inisial' => 'SA'];
-
+/* menu sama persis dengan dashboard.php; di halaman ini "Pesanan Masuk" yang aktif */
 $menu = [
-    ['dashboard.php',        'Dashboard',        'home',    false],
-    ['detail_booking.php',   'Pesanan Masuk',    'lonceng', true],
-    ['daftar_reservasi.php', 'Daftar Reservasi', 'booking', false],
-    ['jadwal_saya.php',      'Jadwal Saya',      'booking', false],
-    ['profil.php',           'Profil',           'user',    false],
+    ['dashboard.php',        'Dashboard',        'home',     false],
+    ['detail_booking.php',   'Pesanan Masuk',    'lonceng',  true],
+    ['daftar_reservasi.php', 'Daftar Reservasi', 'booking',  false],
+    ['jadwal_saya.php',      'Jadwal Saya',      'kalender', false],
+    ['profil.php',           'Profil',           'user',     false],
 ];
 
-/* Data Daftar Pesanan Masuk (Order Notifications) */
-$daftarOrder = [
-    [
-        'kode'         => 'RSV-001',
-        'status'       => 'Menunggu Verifikasi',
-        'waktu_notif'  => '3 menit lalu',
-        'is_baru'      => true,
-        'pelanggan'    => 'Rina Anggraini',
-        'telepon'      => '081234567890',
-        'salon'        => 'Luna Salon',
-        'layanan'      => 'Creambath Tradisional',
-        'tanggal'      => '17 Oktober 2026',
-        'jam'          => '10:00',
-        'pegawai'      => 'Siti Amelia',
-        'metode'       => 'Transfer Bank BCA',
-        'total'        => 100000,
-        'dp'           => 50000,
-        'bukti'        => '../uploads/bukti_transfer.jpg',
-        'catatan'      => 'Mohon staf yang lembut saat creambath.',
-    ],
-    [
-        'kode'         => 'RSV-004',
-        'status'       => 'Menunggu Verifikasi',
-        'waktu_notif'  => '15 menit lalu',
-        'is_baru'      => true,
-        'pelanggan'    => 'Nadia Putri',
-        'telepon'      => '081377889900',
-        'salon'        => 'Luna Salon',
-        'layanan'      => 'Hair Spa + Creambath',
-        'tanggal'      => '18 Oktober 2026',
-        'jam'          => '13:00',
-        'pegawai'      => 'Siti Amelia',
-        'metode'       => 'Transfer Bank Mandiri',
-        'total'        => 150000,
-        'dp'           => 150000,
-        'bukti'        => '../uploads/bukti_transfer.jpg',
-        'catatan'      => 'Pembayaran lunas penuh di muka.',
-    ],
-    [
-        'kode'         => 'RSV-006',
-        'status'       => 'Menunggu Verifikasi',
-        'waktu_notif'  => '40 menit lalu',
-        'is_baru'      => true,
-        'pelanggan'    => 'Citra Dewanti',
-        'telepon'      => '085211223344',
-        'salon'        => 'Luna Salon',
-        'layanan'      => 'Hair Coloring (Coklat Hazel)',
-        'tanggal'      => '19 Oktober 2026',
-        'jam'          => '14:30',
-        'pegawai'      => 'Siti Amelia',
-        'metode'       => 'Transfer Bank BNI',
-        'total'        => 250000,
-        'dp'           => 125000,
-        'bukti'        => '../uploads/bukti_transfer.jpg',
-        'catatan'      => 'Sudah pernah bleaching sebelumnya.',
-    ],
-    [
-        'kode'         => 'RSV-002',
-        'status'       => 'Dikonfirmasi',
-        'waktu_notif'  => 'Kemarin, 14:20',
-        'is_baru'      => false,
-        'pelanggan'    => 'Dewi Lestari',
-        'telepon'      => '081298765432',
-        'salon'        => 'Luna Salon',
-        'layanan'      => 'Potong Rambut Layer',
-        'tanggal'      => '17 Oktober 2026',
-        'jam'          => '13:00',
-        'pegawai'      => 'Siti Amelia',
-        'metode'       => 'Transfer Bank BCA',
-        'total'        => 50000,
-        'dp'           => 50000,
-        'bukti'        => '../uploads/bukti_transfer.jpg',
-        'catatan'      => 'Booking sudah dikonfirmasi.',
-    ],
-    [
-        'kode'         => 'RSV-003',
-        'status'       => 'Dikonfirmasi',
-        'waktu_notif'  => '2 hari lalu',
-        'is_baru'      => false,
-        'pelanggan'    => 'Maya Putri',
-        'telepon'      => '081377788899',
-        'salon'        => 'Luna Salon',
-        'layanan'      => 'Hair Spa Aromatherapy',
-        'tanggal'      => '18 Oktober 2026',
-        'jam'          => '15:00',
-        'pegawai'      => 'Siti Amelia',
-        'metode'       => 'Transfer Bank BCA',
-        'total'        => 150000,
-        'dp'           => 75000,
-        'bukti'        => '../uploads/bukti_transfer.jpg',
-        'catatan'      => 'Booking sudah dikonfirmasi.',
-    ],
-    [
-        'kode'         => 'RSV-005',
-        'status'       => 'Ditolak',
-        'waktu_notif'  => '3 hari lalu',
-        'is_baru'      => false,
-        'pelanggan'    => 'Sinta Maharani',
-        'telepon'      => '081355566677',
-        'salon'        => 'Luna Salon',
-        'layanan'      => 'Hair Coloring',
-        'tanggal'      => '16 Oktober 2026',
-        'jam'          => '11:00',
-        'pegawai'      => 'Siti Amelia',
-        'metode'       => 'Transfer Bank BRI',
-        'total'        => 250000,
-        'dp'           => 125000,
-        'bukti'        => '../uploads/bukti_transfer.jpg',
-        'catatan'      => 'Ditolak: Bukti transfer buram dan nominal tidak sesuai.',
-    ]
-];
+/* data pesanan milik pegawai yang login (dari database) */
+$pesanan = pg_untuk_kartu(pg_ambil_pesanan($pdo, $ID_PEGAWAI), $PG);
 
-$totalMenunggu = 0;
-foreach ($daftarOrder as $ord) {
-    if ($ord['status'] === 'Menunggu Verifikasi') $totalMenunggu++;
+/* dipanggil oleh JavaScript untuk cek pesanan baru: detail_booking.php?json=1 */
+if (isset($_GET['json'])) {
+    pg_json(['ok' => true, 'pesanan' => $pesanan]);
 }
 ?>
 <!DOCTYPE html>
@@ -175,20 +60,148 @@ foreach ($daftarOrder as $ord) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pesanan Masuk & Konfirmasi Order — Reservin</title>
-    
-    <!-- Google Fonts -->
+    <title>Pesanan Masuk</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Jost:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <!-- CSS Terpadu Matching Admin & Customer -->
+
+    <!-- CSS bersama: sama dengan dashboard.php, jadi sidebar & header otomatis sama -->
     <link rel="stylesheet" href="../admin/css/admin.css">
     <link rel="stylesheet" href="pegawai.css">
+
+    <!-- Gaya khusus isi halaman ini saja (awalan pm-), sidebar tidak disentuh -->
+    <style>
+        .pm-kembali { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; color: inherit; text-decoration: none; margin-bottom: 20px; }
+        .pm-kembali:hover { color: #9a7850; }
+        .pm-kembali svg { width: 18px; height: 18px; }
+
+        .pm-sim {
+            display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 9px 14px;
+            background: #fff; color: #2b1e19; border: 1px solid #2b1e19; border-radius: 6px;
+            font-family: inherit; font-size: 15px; cursor: pointer;
+        }
+        .pm-sim:hover { background: #f7f1e8; }
+        .pm-sim svg { width: 20px; height: 20px; }
+
+        /* tab */
+        .pm-tabs { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 24px; }
+        .pm-tab {
+            display: inline-flex; align-items: center; gap: 12px; padding: 12px 24px; border-radius: 14px;
+            background: #fff; color: #2b1e19; border: 1px solid #eadfd1; font-family: inherit; font-size: 15.5px;
+            font-weight: 500; cursor: pointer; transition: background .15s;
+        }
+        .pm-tab:hover { background: #fbf6ee; }
+        .pm-tab b { min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: #f1ece6; font-size: 13px; font-weight: 600; display: grid; place-items: center; }
+        .pm-tab.aktif { background: #c9a075; border-color: #c9a075; font-weight: 600; box-shadow: 0 6px 16px rgba(176, 141, 98, .3); }
+        .pm-tab.aktif b { background: #8f6d45; color: #fff; }
+
+        /* kartu pesanan */
+        .pm-card {
+            background: #fff; border: 1px solid #eadfd1; border-left: 4px solid #d98a1f; border-radius: 20px;
+            padding: 24px 28px 22px; margin-bottom: 22px; box-shadow: 0 6px 22px rgba(58, 38, 32, .05);
+        }
+        .pm-card.ok { border-left-color: #3a9a6c; }
+        .pm-card.tolak { border-left-color: #c0564b; }
+
+        .pm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+        .pm-orang { display: flex; align-items: center; gap: 16px; min-width: 0; }
+        .pm-ava { width: 60px; height: 60px; border-radius: 50%; background: #f4eadd; color: #b08d62; display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+        .pm-nama { font-size: 21px; font-weight: 600; line-height: 1.2; }
+        .pm-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; color: #6b5b4f; font-size: 15px; }
+        .pm-info span { display: inline-flex; align-items: center; gap: 7px; }
+        .pm-info svg { width: 20px; height: 20px; }
+        .pm-baru { background: #fde4e4; color: #c23b3b; font-size: 12px; font-weight: 700; letter-spacing: .1em; padding: 5px 10px; border-radius: 6px; }
+
+        .pm-kanan { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+        .pm-kode { font-family: 'Cormorant Garamond', serif; font-size: 27px; font-weight: 600; letter-spacing: .06em; }
+        .pm-pil { display: inline-block; padding: 9px 18px; border-radius: 10px; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+        .pm-pil.menunggu { background: #f1dfc9; color: #7a4f1f; }
+        .pm-pil.dikonfirmasi { background: #dff0e4; color: #226a45; }
+        .pm-pil.ditolak { background: #f8e1de; color: #a8392f; }
+
+        .pm-data { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 24px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #eadfd1; }
+        .pm-data small { display: block; font-size: 12.5px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: #6b5b4f; }
+        .pm-data b { display: block; margin-top: 8px; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+        .pm-data b.uang { font-family: 'Cormorant Garamond', serif; font-size: 25px; color: #a9824f; }
+
+        .pm-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 18px; padding-top: 18px; border-top: 1px dashed #eadfd1; }
+        .pm-bukti { display: flex; align-items: center; gap: 14px; min-width: 0; }
+        .pm-thumb { width: 54px; height: 54px; border-radius: 10px; border: 1px solid #eadfd1; background: #f7f1e8; overflow: hidden; display: grid; place-items: center; flex: none; color: #b08d62; }
+        .pm-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .pm-thumb svg { width: 24px; height: 24px; }
+        .pm-bukti b { display: block; font-size: 16.5px; font-weight: 600; }
+        .pm-bukti small { display: block; margin-top: 3px; font-size: 14px; color: #6b5b4f; }
+
+        .pm-lihat {
+            display: inline-flex; align-items: center; gap: 12px; padding: 17px 34px; border-radius: 14px; border: 0;
+            background: #b08d62; color: #fff; font-family: inherit; font-size: 16.5px; font-weight: 600; cursor: pointer;
+            box-shadow: 0 8px 18px rgba(176, 141, 98, .35); transition: background .15s, transform .15s;
+        }
+        .pm-lihat:hover { background: #9a7850; transform: translateY(-1px); }
+        .pm-lihat svg { width: 22px; height: 22px; }
+
+        .pm-alasan { margin-top: 14px; padding: 12px 16px; border-radius: 12px; background: #fbeceb; color: #a8392f; font-size: 14.5px; }
+
+        .pm-kosong { display: none; padding: 40px 20px; text-align: center; color: #7b6a5d; background: #fff; border: 1px dashed #d8c8b4; border-radius: 18px; }
+
+        /* notifikasi */
+        .pm-toast {
+            position: fixed; top: 22px; right: 36px; z-index: 600; display: flex; align-items: center; gap: 16px;
+            min-width: 340px; max-width: calc(100vw - 32px); padding: 18px 24px 18px 20px; background: #fff;
+            border-radius: 16px; border-left: 5px solid #c9a075; box-shadow: 0 14px 40px rgba(58, 38, 32, .2);
+            opacity: 0; transform: translateY(-14px); pointer-events: none; transition: opacity .25s, transform .25s;
+        }
+        .pm-toast.show { opacity: 1; transform: none; pointer-events: auto; }
+        .pm-toast .ic { width: 50px; height: 50px; border-radius: 50%; background: #fdf0d3; color: #c98a1a; display: grid; place-items: center; flex: none; }
+        .pm-toast .ic svg { width: 24px; height: 24px; }
+        .pm-toast b { display: block; font-size: 17px; font-weight: 600; }
+        .pm-toast span { display: block; margin-top: 3px; font-size: 14px; color: #6b5b4f; }
+
+        /* modal rincian */
+        .pm-modal { display: none; position: fixed; inset: 0; z-index: 500; background: rgba(30, 18, 16, .62); align-items: flex-start; justify-content: center; padding: 28px 16px; overflow-y: auto; }
+        .pm-modal.show { display: flex; }
+        .pm-dlg { position: relative; width: 100%; max-width: 820px; background: #fff; border-radius: 20px; padding: 30px 32px 28px; box-shadow: 0 24px 60px rgba(0, 0, 0, .3); }
+        .pm-x { position: absolute; top: 16px; right: 16px; width: 42px; height: 42px; border: 0; border-radius: 50%; background: #f4eee6; color: #2b1e19; display: grid; place-items: center; cursor: pointer; padding: 0; }
+        .pm-x:hover { background: #eadfd1; }
+        .pm-x svg { width: 20px; height: 20px; }
+        .pm-dlg-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-right: 50px; }
+        .pm-dlg-head h2 { margin: 0; font-family: 'Cormorant Garamond', serif; font-size: 34px; font-weight: 600; letter-spacing: .04em; }
+        .pm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 20px; }
+        .pm-item { padding: 13px 18px; border: 1px solid #eadfd1; border-radius: 14px; background: #fffdfa; min-width: 0; }
+        .pm-item small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: #7b6a5d; }
+        .pm-item b { display: block; margin-top: 5px; font-size: 16.5px; font-weight: 600; overflow-wrap: anywhere; }
+        .pm-sub { margin: 24px 0 10px; font-family: 'Cormorant Garamond', serif; font-size: 24px; font-weight: 600; }
+        .pm-gambar { display: block; width: 100%; max-width: 260px; border: 1px solid #eadfd1; border-radius: 12px; background: #fbf8f3; }
+        .pm-gambar-kosong { display: none; align-items: center; gap: 12px; max-width: 260px; padding: 20px 18px; border: 1px dashed #d8c8b4; border-radius: 12px; background: #fbf8f3; color: #7b6a5d; font-size: 14.5px; }
+        .pm-gambar-kosong svg { width: 26px; height: 26px; color: #b08d62; }
+        .pm-baris { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px dashed #eadfd1; font-size: 16px; }
+        .pm-baris.akhir { border-bottom: 0; border-top: 1px solid #d8c8b4; margin-top: 6px; padding-top: 16px; font-size: 19px; font-weight: 700; }
+        .pm-baris.akhir span:last-child { font-family: 'Cormorant Garamond', serif; font-size: 27px; color: #9a7850; }
+        .pm-aksi { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+        .pm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-family: inherit; font-size: 15px; font-weight: 600; padding: 13px 26px; border-radius: 12px; cursor: pointer; border: 1px solid transparent; transition: background .15s; }
+        .pm-btn svg { width: 18px; height: 18px; }
+        .pm-btn.terima { background: #b08d62; color: #fff; box-shadow: 0 6px 16px rgba(176, 141, 98, .35); }
+        .pm-btn.terima:hover { background: #9a7850; }
+        .pm-btn.tolak { background: #fff; color: #a8392f; border-color: #e6c3be; }
+        .pm-btn.tolak:hover { background: #fbeceb; }
+
+        @media (max-width: 1100px) { .pm-data { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 760px)  { .pm-grid { grid-template-columns: 1fr; } .pm-kanan { justify-content: flex-start; } }
+        @media (max-width: 640px)  {
+            .pm-data { grid-template-columns: 1fr; }
+            .pm-card { padding: 20px 18px; }
+            .pm-lihat { width: 100%; justify-content: center; }
+            .pm-toast { right: 16px; min-width: 0; }
+            .pm-dlg { padding: 24px 18px; }
+            .pm-aksi .pm-btn { flex: 1; }
+        }
+    </style>
 </head>
 <body class="ad-body">
 
-    <!-- ===== SIDEBAR ===== -->
+    <!-- ===== SIDEBAR (sama dengan dashboard.php) ===== -->
     <aside class="ad-side" id="sidebar" aria-label="Menu pegawai">
+
         <a class="ad-logo" href="dashboard.php" aria-label="Reservin Salon Booking">
             <span>
                 <b>RESERVIN</b>
@@ -207,6 +220,7 @@ foreach ($daftarOrder as $ord) {
         </nav>
 
         <div class="ad-side-bawah">
+
             <div class="ad-profil">
                 <div class="ad-ava"><?= e($pegawai['inisial']) ?></div>
                 <div>
@@ -214,560 +228,488 @@ foreach ($daftarOrder as $ord) {
                     <small><?= e($pegawai['peran']) ?></small>
                 </div>
             </div>
+
             <a href="../login.php" class="ad-link">
                 <?= ikon('logout') ?>
                 Logout
             </a>
+
         </div>
+
     </aside>
 
     <div class="ad-overlay" id="overlay"></div>
 
-    <!-- ===== KONTEN UTAMA ===== -->
+
+    <!-- ===== KONTEN ===== -->
     <div class="ad-wrap" id="wrap">
+
         <header class="ad-top">
-            <button type="button" class="ad-burger" id="burger" aria-label="Buka menu" aria-expanded="false" aria-controls="sidebar">
+
+            <button
+                type="button"
+                class="ad-burger"
+                id="burger"
+                aria-label="Buka menu"
+                aria-expanded="false"
+                aria-controls="sidebar">
                 <?= ikon('menu') ?>
             </button>
 
             <div class="ad-user-wrap">
-                <button type="button" class="ad-user" id="userBtn" aria-haspopup="true" aria-expanded="false">
+
+                <button
+                    type="button"
+                    class="ad-user"
+                    id="userBtn"
+                    aria-haspopup="true"
+                    aria-expanded="false">
+
                     <span class="ad-ava"><?= e($pegawai['inisial']) ?></span>
+
                     <span class="ad-user-info">
                         <b><?= e($pegawai['nama']) ?></b>
                         <small><?= e($pegawai['peran']) ?></small>
                     </span>
+
                     <?= ikon('turun') ?>
+
                 </button>
 
                 <div class="ad-dd" id="userMenu">
                     <a href="profil.php"><?= ikon('user') ?> Profil</a>
                     <a href="../login.php"><?= ikon('logout') ?> Logout</a>
                 </div>
+
             </div>
+
         </header>
 
+
         <main class="ad-main">
-            <a href="dashboard.php" class="ad-kembali"><?= ikon('kembali') ?> Kembali ke Dashboard</a>
 
-            <div class="ad-head-bar">
-                <section class="ad-sapa">
-                    <h1>
-                        Pesanan Masuk
-                        <span class="notif-badge-head" id="badgeMenunggu">
-                            <span class="notif-dot-pulse"></span>
-                            <span id="jmlMenungguTeks"><?= $totalMenunggu ?> Menunggu Konfirmasi</span>
-                        </span>
-                    </h1>
-                    <p>Daftar pesanan terbaru dari pelanggan yang memerlukan verifikasi dan konfirmasi staf.</p>
-                </section>
+            <a href="dashboard.php" class="pm-kembali"><?= ikon('kembali') ?> Kembali ke Dashboard</a>
 
-                <button type="button" class="ad-simulasi-btn" id="btnSimulasiOrder" title="Klik untuk mencoba simulasi notifikasi order baru masuk!">
-                    <?= ikon('kilau') ?>
-                    Simulasi Order Baru Masuk
-                </button>
+            <section class="ad-sapa">
+                <h1>Pesanan Masuk <span id="judulHitung"></span></h1>
+                <p>Daftar pesanan terbaru dari pelanggan yang memerlukan verifikasi dan konfirmasi staf.</p>
+            </section>
+
+            <div class="pm-tabs" id="tabs" role="tablist">
+                <button type="button" class="pm-tab aktif" data-filter="semua">Semua Pesanan <b id="cSemua">0</b></button>
+                <button type="button" class="pm-tab" data-filter="menunggu">Menunggu Konfirmasi <b id="cMenunggu">0</b></button>
+                <button type="button" class="pm-tab" data-filter="dikonfirmasi">Dikonfirmasi <b id="cDikonfirmasi">0</b></button>
+                <button type="button" class="pm-tab" data-filter="ditolak">Ditolak <b id="cDitolak">0</b></button>
             </div>
 
-            <!-- TAB FILTER STATUS -->
-            <div class="order-tabs" role="tablist">
-                <button type="button" class="order-tab active" data-filter="semua">
-                    Semua Pesanan <span class="tab-jml" id="tabJmlSemua"><?= count($daftarOrder) ?></span>
-                </button>
-                <button type="button" class="order-tab" data-filter="menunggu">
-                    Menunggu Konfirmasi <span class="tab-jml" id="tabJmlMenunggu"><?= $totalMenunggu ?></span>
-                </button>
-                <button type="button" class="order-tab" data-filter="dikonfirmasi">
-                    Dikonfirmasi <span class="tab-jml" id="tabJmlDikonfirmasi">2</span>
-                </button>
-                <button type="button" class="order-tab" data-filter="ditolak">
-                    Ditolak <span class="tab-jml" id="tabJmlDitolak">1</span>
-                </button>
-            </div>
+            <!-- daftar kartu dibuat oleh JavaScript -->
+            <div id="daftar"></div>
 
-            <!-- FEED DAFTAR PESANAN MASUK -->
-            <div class="order-list" id="orderList">
-                <?php foreach ($daftarOrder as $ord): ?>
-                    <?php
-                    $inisial = mb_substr($ord['pelanggan'], 0, 2);
-                    $kelasStatus = $ord['status'] === 'Dikonfirmasi' ? 'status-dikonfirmasi' : ($ord['status'] === 'Ditolak' ? 'status-ditolak' : 'status-menunggu');
-                    $pilKelas = $ord['status'] === 'Dikonfirmasi' ? 'ok' : ($ord['status'] === 'Ditolak' ? 'tolak' : 'tunggu');
-                    ?>
-                    <article class="order-card <?= $kelasStatus ?>" id="card-<?= e($ord['kode']) ?>" data-status="<?= e(strtolower(str_replace(' ', '', $ord['status']))) ?>">
-                        <div class="order-card-top">
-                            <div class="order-cust-info">
-                                <div class="order-cust-ava"><?= e(strtoupper($inisial)) ?></div>
-                                <div class="order-cust-teks">
-                                    <b><?= e($ord['pelanggan']) ?></b>
-                                    <div class="meta-waktu">
-                                        <?php if ($ord['is_baru'] && $ord['status'] === 'Menunggu Verifikasi'): ?>
-                                            <span class="badge-baru">Pesanan Baru</span>
-                                        <?php endif; ?>
-                                        <span><?= ikon('jam') ?> <?= e($ord['waktu_notif']) ?></span>
-                                        <span>·</span>
-                                        <span><?= ikon('telepon') ?> <?= e($ord['telepon']) ?></span>
-                                    </div>
-                                </div>
-                            </div>
+            <div class="pm-kosong" id="kosong">Belum ada pesanan di kategori ini.</div>
 
-                            <div class="order-card-status">
-                                <span class="order-kode"><?= e($ord['kode']) ?></span>
-                                <span class="ad-pil <?= $pilKelas ?>" id="badge-<?= e($ord['kode']) ?>"><?= e($ord['status']) ?></span>
-                            </div>
-                        </div>
-
-                        <!-- Baris Grid Informasi Detail -->
-                        <div class="order-card-grid">
-                            <div class="order-cell">
-                                <small>Layanan Salon</small>
-                                <span><?= e($ord['layanan']) ?></span>
-                            </div>
-                            <div class="order-cell">
-                                <small>Jadwal Kedatangan</small>
-                                <span><?= e($ord['tanggal']) ?> · <?= e($ord['jam']) ?></span>
-                            </div>
-                            <div class="order-cell">
-                                <small>Pegawai Dipilih</small>
-                                <span><?= e($ord['pegawai']) ?></span>
-                            </div>
-                            <div class="order-cell">
-                                <small>Total / Pembayaran</small>
-                                <span class="harga-highlight"><?= e(rupiah($ord['total'])) ?></span>
-                            </div>
-                        </div>
-
-                        <!-- Baris Bawah: Pratinjau Bukti & Tombol Lihat Order -->
-                        <div class="order-card-foot">
-                            <div class="order-bukti-ringkas">
-                                <img src="<?= e($ord['bukti']) ?>" alt="Bukti Transfer" class="order-bukti-thumb" onclick="zoomGambar('<?= e($ord['bukti']) ?>')" title="Klik untuk memperbesar bukti transfer">
-                                <div>
-                                    <span style="font-weight: 600; color: var(--ink);">Bukti Transfer Terlampir</span>
-                                    <span style="display:block; font-size: 12.5px;"><?= e($ord['metode']) ?> · DP: <?= e(rupiah($ord['dp'])) ?></span>
-                                </div>
-                            </div>
-
-                            <button type="button" class="btn-lihat-order" onclick="bukaModalOrder('<?= e($ord['kode']) ?>')">
-                                <?= ikon('mata') ?>
-                                Lihat Order & Konfirmasi
-                            </button>
-                        </div>
-                    </article>
-                <?php endforeach; ?>
-            </div>
         </main>
 
-        <footer class="ad-foot">© RESERVIN · SISTEM MANAJEMEN PESANAN SALON</footer>
+        <footer class="ad-foot">© RESERVIN · BOOKING SALON</footer>
+
     </div>
 
-    <!-- ===== MODAL POP-UP DETAIL ORDER & KONFIRMASI ===== -->
-    <div class="ad-modal" id="modalOrder" role="dialog" aria-modal="true" aria-label="Detail Pesanan">
-        <div class="modal-order-box">
-            <div class="modal-order-head">
-                <h2>
-                    <span id="mKode">RSV-001</span>
-                    <span class="ad-pil tunggu" id="mStatusBadge">Menunggu Verifikasi</span>
-                </h2>
-                <button type="button" class="ad-x" onclick="tutupModalOrder()" aria-label="Tutup"><?= ikon('tutup') ?></button>
-            </div>
 
-            <!-- Detail Grid Pelanggan & Layanan -->
-            <div class="modal-grid">
-                <div class="modal-item">
-                    <small>Nama Pelanggan</small>
-                    <b id="mPelanggan">Rina Anggraini</b>
-                </div>
-                <div class="modal-item">
-                    <small>Nomor Telepon / WhatsApp</small>
-                    <b id="mTelepon">081234567890</b>
-                </div>
-                <div class="modal-item">
-                    <small>Nama Salon</small>
-                    <b id="mSalon">Luna Salon</b>
-                </div>
-                <div class="modal-item">
-                    <small>Layanan yang Dipesan</small>
-                    <b id="mLayanan">Creambath</b>
-                </div>
-                <div class="modal-item">
-                    <small>Tanggal Booking</small>
-                    <b id="mTanggal">17 Oktober 2026</b>
-                </div>
-                <div class="modal-item">
-                    <small>Jam Booking</small>
-                    <b id="mJam">10:00</b>
-                </div>
-                <div class="modal-item">
-                    <small>Pegawai yang Melayani</small>
-                    <b id="mPegawai">Siti Amelia</b>
-                </div>
-                <div class="modal-item">
-                    <small>Metode Pembayaran</small>
-                    <b id="mMetode">Transfer Bank</b>
-                </div>
-                <div class="modal-item full" id="mBoxCatatan">
-                    <small>Catatan Khusus Pelanggan</small>
-                    <b id="mCatatan" style="font-weight: 400; color: var(--muted);">-</b>
-                </div>
-            </div>
-
-            <!-- Rincian Biaya -->
-            <div class="modal-sub-head">
-                <?= ikon('booking') ?>
-                Rincian Pembayaran
-            </div>
-            <div class="modal-bayar-grid">
-                <div class="modal-bayar-box">
-                    <small>Total Harga</small>
-                    <b id="mTotal">Rp 100.000</b>
-                </div>
-                <div class="modal-bayar-box">
-                    <small>DP Dibayarkan</small>
-                    <b id="mDp" style="color: #2e9468;">Rp 50.000</b>
-                </div>
-                <div class="modal-bayar-box">
-                    <small>Sisa Pembayaran</small>
-                    <b id="mSisa" style="color: var(--tan-dark);">Rp 50.000</b>
-                </div>
-            </div>
-
-            <!-- Bukti Transfer -->
-            <div class="modal-sub-head">
-                <?= ikon('gambar') ?>
-                Bukti Transfer Pelanggan
-            </div>
-            <div class="modal-bukti-wrap">
-                <img src="../uploads/bukti_transfer.jpg" id="mBuktiImg" class="modal-bukti-img" alt="Bukti Transfer" onclick="zoomGambar(this.src)" title="Klik untuk melihat ukuran penuh">
-                <div class="modal-bukti-teks">
-                    <b style="font-size: 15px; color: var(--ink);">Foto Bukti Transfer Bank</b>
-                    <small>Periksa kesesuaian nama rekening pengirim dan nominal transfer yang tertera pada struk.</small>
-                    <small style="color: var(--tan-dark); font-weight: 500; cursor: pointer;" onclick="zoomGambar(document.getElementById('mBuktiImg').src)">🔍 Klik gambar untuk memperbesar</small>
-                </div>
-            </div>
-
-            <!-- Tombol Aksi Konfirmasi Pesanan -->
-            <div class="modal-order-aksi">
-                <button type="button" class="ad-btn tutup-bawah" onclick="tutupModalOrder()">Tutup</button>
-                <button type="button" class="ad-btn tolak" id="mBtnTolak" onclick="tolakPesananModal()">
-                    <?= ikon('tutup') ?>
-                    Tolak Pesanan
-                </button>
-                <button type="button" class="ad-btn terima" id="mBtnTerima" onclick="terimaPesananModal()">
-                    <?= ikon('cek') ?>
-                    Terima &amp; Konfirmasi Pesanan
-                </button>
-            </div>
+    <!-- ===== NOTIFIKASI ===== -->
+    <div class="pm-toast" id="toast" role="status">
+        <div class="ic"><?= ikon('lonceng') ?></div>
+        <div>
+            <b>Pesanan Baru Masuk!</b>
+            <span>Pelanggan baru saja melakukan booking layanan.</span>
         </div>
     </div>
 
-    <!-- MODAL ZOOM GAMBAR BUKTI -->
-    <div class="modal-zoom" id="modalZoom" onclick="this.classList.remove('show')">
-        <img src="" id="imgZoomBesar" alt="Bukti Transfer Ukuran Penuh">
-    </div>
 
-    <!-- TOAST NOTIFIKASI ORDER MASUK -->
-    <div class="toast-notif sembunyi" id="toastNotif">
-        <div class="toast-icon">
-            <?= ikon('lonceng') ?>
-        </div>
-        <div class="toast-content">
-            <b id="toastJudul">Pesanan Baru Masuk!</b>
-            <small id="toastPesan">Pelanggan baru saja melakukan booking layanan.</small>
+    <!-- ===== MODAL RINCIAN ORDER ===== -->
+    <div class="pm-modal" id="modal" role="dialog" aria-modal="true" aria-label="Rincian order">
+        <div class="pm-dlg">
+            <button type="button" class="pm-x" id="btnTutup" aria-label="Tutup"><?= ikon('tutup') ?></button>
+            <div id="modalIsi"></div>
         </div>
     </div>
 
-    <!-- SCRIPT DATA & INTERAKTIF -->
-    <script>
-    const DATA_ORDER = <?= json_encode($daftarOrder, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-    let orderAktifKode = null;
 
-    function formatRupiah(num) {
-        return "Rp " + Number(num).toLocaleString("id-ID");
+<script>
+
+(function () {
+
+    /* ===== data dari server ===== */
+    let PESANAN = <?= json_encode($pesanan, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+    const URL_PROSES = 'proses_pesanan.php';
+    const LABEL = { menunggu: "Menunggu Verifikasi", dikonfirmasi: "Dikonfirmasi", ditolak: "Ditolak" };
+    const IKON = {
+        jam: <?= json_encode(ikon('jam')) ?>,
+        telepon: <?= json_encode(ikon('telepon')) ?>,
+        mata: <?= json_encode(ikon('mata')) ?>,
+        gambar: <?= json_encode(ikon('gambar')) ?>,
+        cek: <?= json_encode(ikon('cek')) ?>,
+        tutup: <?= json_encode(ikon('tutup')) ?>
+    };
+
+    let filter = "semua";
+    let terbuka = null;
+
+    const $ = function (id) { return document.getElementById(id); };
+
+    function rupiah(n) {
+        return "Rp " + Number(n).toLocaleString("id-ID");
     }
 
-    /* Modal Buka Detail Order */
-    function bukaModalOrder(kode) {
-        const ord = DATA_ORDER.find(o => o.kode === kode);
-        if (!ord) return;
+    function el(tag, kelas, teks) {
+        const x = document.createElement(tag);
+        if (kelas) x.className = kelas;
+        if (teks !== undefined) x.textContent = teks;
+        return x;
+    }
 
-        orderAktifKode = kode;
+    function inisial(nama) {
+        const p = nama.trim().split(/\s+/);
+        return ((p[0] || "")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
+    }
 
-        document.getElementById("mKode").textContent = ord.kode;
-        const bStatus = document.getElementById("mStatusBadge");
-        bStatus.textContent = ord.status;
-        bStatus.className = "ad-pil " + (ord.status === "Dikonfirmasi" ? "ok" : (ord.status === "Ditolak" ? "tolak" : "tunggu"));
+    /* ===== hitungan & judul ===== */
+    function hitung() {
+        const h = { semua: PESANAN.length, menunggu: 0, dikonfirmasi: 0, ditolak: 0 };
+        PESANAN.forEach(function (p) { h[p.status]++; });
 
-        document.getElementById("mPelanggan").textContent = ord.pelanggan;
-        document.getElementById("mTelepon").textContent = ord.telepon;
-        document.getElementById("mSalon").textContent = ord.salon;
-        document.getElementById("mLayanan").textContent = ord.layanan;
-        document.getElementById("mTanggal").textContent = ord.tanggal;
-        document.getElementById("mJam").textContent = ord.jam;
-        document.getElementById("mPegawai").textContent = ord.pegawai;
-        document.getElementById("mMetode").textContent = ord.metode;
-        document.getElementById("mCatatan").textContent = ord.catatan || "-";
+        $("cSemua").textContent = h.semua;
+        $("cMenunggu").textContent = h.menunggu;
+        $("cDikonfirmasi").textContent = h.dikonfirmasi;
+        $("cDitolak").textContent = h.ditolak;
 
-        document.getElementById("mTotal").textContent = formatRupiah(ord.total);
-        document.getElementById("mDp").textContent = formatRupiah(ord.dp);
-        document.getElementById("mSisa").textContent = formatRupiah(ord.total - ord.dp);
+        $("judulHitung").textContent = h.menunggu > 0 ? h.menunggu + " Menunggu Konfirmasi" : "· tidak ada yang menunggu";
+    }
 
-        document.getElementById("mBuktiImg").src = ord.bukti;
+    /* ===== kartu pesanan ===== */
+    function data(label, nilai, kelas) {
+        const w = el("div");
+        w.appendChild(el("small", "", label));
+        w.appendChild(el("b", kelas || "", nilai));
+        return w;
+    }
 
-        // Atur status tombol terima / tolak
-        const btnTerima = document.getElementById("mBtnTerima");
-        const btnTolak = document.getElementById("mBtnTolak");
-        if (ord.status === "Dikonfirmasi") {
-            btnTerima.disabled = true;
-            btnTerima.innerHTML = "<?= ikon('cek') ?> Sudah Dikonfirmasi";
-            btnTolak.disabled = false;
-        } else if (ord.status === "Ditolak") {
-            btnTerima.disabled = false;
-            btnTolak.disabled = true;
-            btnTolak.innerHTML = "<?= ikon('tutup') ?> Sudah Ditolak";
-        } else {
-            btnTerima.disabled = false;
-            btnTolak.disabled = false;
-            btnTerima.innerHTML = "<?= ikon('cek') ?> Terima & Konfirmasi Pesanan";
-            btnTolak.innerHTML = "<?= ikon('tutup') ?> Tolak Pesanan";
+    function kartu(p) {
+        const kls = p.status === "dikonfirmasi" ? " ok" : (p.status === "ditolak" ? " tolak" : "");
+        const c = el("article", "pm-card" + kls);
+
+        /* kepala */
+        const head = el("div", "pm-head");
+
+        const orang = el("div", "pm-orang");
+        orang.appendChild(el("div", "pm-ava", inisial(p.nama)));
+
+        const teks = el("div");
+        teks.appendChild(el("div", "pm-nama", p.nama));
+
+        const info = el("div", "pm-info");
+        if (p.baru && p.status === "menunggu") info.appendChild(el("span", "pm-baru", "PESANAN BARU"));
+
+        const w = el("span");
+        w.innerHTML = IKON.jam;
+        w.appendChild(document.createTextNode(p.waktu));
+        info.appendChild(w);
+
+        info.appendChild(document.createTextNode("·"));
+
+        const t = el("span");
+        t.innerHTML = IKON.telepon;
+        t.appendChild(document.createTextNode(p.telepon));
+        info.appendChild(t);
+
+        teks.appendChild(info);
+        orang.appendChild(teks);
+        head.appendChild(orang);
+
+        const kanan = el("div", "pm-kanan");
+        kanan.appendChild(el("span", "pm-kode", p.kode));
+        kanan.appendChild(el("span", "pm-pil " + p.status, LABEL[p.status]));
+        head.appendChild(kanan);
+        c.appendChild(head);
+
+        /* data */
+        const d = el("div", "pm-data");
+        d.appendChild(data("Layanan Salon", p.layanan));
+        d.appendChild(data("Jadwal Kedatangan", p.tanggal + " · " + p.jam));
+        d.appendChild(data("Jumlah Orang", p.items.length + " layanan"));
+        d.appendChild(data("Total Pembayaran", rupiah(p.total), "uang"));
+        c.appendChild(d);
+
+        /* alasan penolakan */
+        if (p.status === "ditolak" && p.alasan) {
+            c.appendChild(el("div", "pm-alasan", "Alasan penolakan: " + p.alasan));
         }
 
-        document.getElementById("modalOrder").classList.add("show");
-    }
+        /* kaki */
+        const foot = el("div", "pm-foot");
 
-    function tutupModalOrder() {
-        document.getElementById("modalOrder").classList.remove("show");
-        orderAktifKode = null;
-    }
-
-    /* Konfirmasi Terima Pesanan */
-    function terimaPesananModal() {
-        if (!orderAktifKode) return;
-        const ord = DATA_ORDER.find(o => o.kode === orderAktifKode);
-        if (!ord) return;
-
-        if (confirm("Konfirmasi pesanan " + ord.kode + " untuk pelanggan " + ord.pelanggan + "?")) {
-            ord.status = "Dikonfirmasi";
-            ord.is_baru = false;
-
-            // Update badge di kartu list
-            const badgeCard = document.getElementById("badge-" + ord.kode);
-            if (badgeCard) {
-                badgeCard.textContent = "Dikonfirmasi";
-                badgeCard.className = "ad-pil ok";
-            }
-            const cardEl = document.getElementById("card-" + ord.kode);
-            if (cardEl) {
-                cardEl.className = "order-card status-dikonfirmasi";
-                cardEl.dataset.status = "dikonfirmasi";
-            }
-
-            tutupModalOrder();
-            hitungUlangNotif();
-            tampilkanToast("Pesanan Dikonfirmasi!", "Order " + ord.kode + " (" + ord.pelanggan + ") berhasil diterima dan masuk ke jadwal.");
-        }
-    }
-
-    /* Tolak Pesanan */
-    function tolakPesananModal() {
-        if (!orderAktifKode) return;
-        const ord = DATA_ORDER.find(o => o.kode === orderAktifKode);
-        if (!ord) return;
-
-        const alasan = prompt("Masukkan alasan penolakan pesanan ini:", "Bukti transfer tidak valid atau slot jam penuh");
-        if (alasan && alasan.trim() !== "") {
-            ord.status = "Ditolak";
-            ord.is_baru = false;
-            ord.catatan = "Ditolak: " + alasan.trim();
-
-            const badgeCard = document.getElementById("badge-" + ord.kode);
-            if (badgeCard) {
-                badgeCard.textContent = "Ditolak";
-                badgeCard.className = "ad-pil tolak";
-            }
-            const cardEl = document.getElementById("card-" + ord.kode);
-            if (cardEl) {
-                cardEl.className = "order-card status-ditolak";
-                cardEl.dataset.status = "ditolak";
-            }
-
-            tutupModalOrder();
-            hitungUlangNotif();
-            tampilkanToast("Pesanan Ditolak", "Order " + ord.kode + " telah ditolak: " + alasan.trim());
-        }
-    }
-
-    /* Hitung Ulang Badge Counter */
-    function hitungUlangNotif() {
-        let nMenunggu = 0, nKonfirm = 0, nTolak = 0;
-        DATA_ORDER.forEach(o => {
-            if (o.status === "Menunggu Verifikasi") nMenunggu++;
-            else if (o.status === "Dikonfirmasi") nKonfirm++;
-            else if (o.status === "Ditolak") nTolak++;
-        });
-
-        document.getElementById("jmlMenungguTeks").textContent = nMenunggu + " Menunggu Konfirmasi";
-        document.getElementById("tabJmlMenunggu").textContent = nMenunggu;
-        document.getElementById("tabJmlDikonfirmasi").textContent = nKonfirm;
-        document.getElementById("tabJmlDitolak").textContent = nTolak;
-        document.getElementById("tabJmlSemua").textContent = DATA_ORDER.length;
-
-        const badgeHead = document.getElementById("badgeMenunggu");
-        if (badgeHead) {
-            badgeHead.style.display = nMenunggu > 0 ? "inline-flex" : "none";
-        }
-    }
-
-    /* Zoom Gambar Bukti */
-    function zoomGambar(src) {
-        document.getElementById("imgZoomBesar").src = src;
-        document.getElementById("modalZoom").classList.add("show");
-    }
-
-    /* Toast Notification */
-    let toastTimeout;
-    function tampilkanToast(judul, pesan) {
-        const toast = document.getElementById("toastNotif");
-        document.getElementById("toastJudul").textContent = judul;
-        document.getElementById("toastPesan").textContent = pesan;
-        toast.classList.remove("sembunyi");
-
-        clearTimeout(toastTimeout);
-        toastTimeout = setTimeout(() => {
-            toast.classList.add("sembunyi");
-        }, 4500);
-    }
-
-    /* Simulasi Pesanan Baru Masuk Real-Time */
-    let simulasiId = 7;
-    document.getElementById("btnSimulasiOrder").addEventListener("click", function () {
-        const namaDummy = ["Lina Marlina", "Fitri Handayani", "Agus Pratama", "Tika Maharani"];
-        const layDummy  = ["Hair Spa Aromatherapy", "Creambath Ginseng", "Paket Smoothing + Blow", "Potong Rambut Stylish"];
-        const pNama = namaDummy[Math.floor(Math.random() * namaDummy.length)];
-        const pLay  = layDummy[Math.floor(Math.random() * layDummy.length)];
-        const kodeBaru = "RSV-0" + (simulasiId < 10 ? "0" + simulasiId : simulasiId);
-        simulasiId++;
-
-        const newOrder = {
-            kode: kodeBaru,
-            status: "Menunggu Verifikasi",
-            waktu_notif: "Baru saja",
-            is_baru: true,
-            pelanggan: pNama,
-            telepon: "0812" + Math.floor(10000000 + Math.random() * 90000000),
-            salon: "Luna Salon",
-            layanan: pLay,
-            tanggal: "20 Oktober 2026",
-            jam: "11:00",
-            pegawai: "Siti Amelia",
-            metode: "Transfer Bank BCA",
-            total: 120000,
-            dp: 60000,
-            bukti: "../uploads/bukti_transfer.jpg",
-            catatan: "Pesanan baru saja masuk melalui reservasi online pelanggan."
-        };
-
-        DATA_ORDER.unshift(newOrder);
-
-        // Buat elemen card baru di atas feed
-        const cardHtml = `
-            <article class="order-card status-menunggu" id="card-${newOrder.kode}" data-status="menungguverifikasi">
-                <div class="order-card-top">
-                    <div class="order-cust-info">
-                        <div class="order-cust-ava">${newOrder.pelanggan.substring(0, 2).toUpperCase()}</div>
-                        <div class="order-cust-teks">
-                            <b>${newOrder.pelanggan}</b>
-                            <div class="meta-waktu">
-                                <span class="badge-baru">Pesanan Baru Masuk!</span>
-                                <span><?= ikon('jam') ?> Baru saja</span>
-                                <span>·</span>
-                                <span><?= ikon('telepon') ?> ${newOrder.telepon}</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="order-card-status">
-                        <span class="order-kode">${newOrder.kode}</span>
-                        <span class="ad-pil tunggu" id="badge-${newOrder.kode}">Menunggu Verifikasi</span>
-                    </div>
-                </div>
-                <div class="order-card-grid">
-                    <div class="order-cell">
-                        <small>Layanan Salon</small>
-                        <span>${newOrder.layanan}</span>
-                    </div>
-                    <div class="order-cell">
-                        <small>Jadwal Kedatangan</small>
-                        <span>${newOrder.tanggal} · ${newOrder.jam}</span>
-                    </div>
-                    <div class="order-cell">
-                        <small>Pegawai Dipilih</small>
-                        <span>${newOrder.pegawai}</span>
-                    </div>
-                    <div class="order-cell">
-                        <small>Total / Pembayaran</small>
-                        <span class="harga-highlight">${formatRupiah(newOrder.total)}</span>
-                    </div>
-                </div>
-                <div class="order-card-foot">
-                    <div class="order-bukti-ringkas">
-                        <img src="${newOrder.bukti}" alt="Bukti Transfer" class="order-bukti-thumb" onclick="zoomGambar('${newOrder.bukti}')" title="Klik untuk memperbesar bukti transfer">
-                        <div>
-                            <span style="font-weight: 600; color: var(--ink);">Bukti Transfer Terlampir</span>
-                            <span style="display:block; font-size: 12.5px;">${newOrder.metode} · DP: ${formatRupiah(newOrder.dp)}</span>
-                        </div>
-                    </div>
-                    <button type="button" class="btn-lihat-order" onclick="bukaModalOrder('${newOrder.kode}')">
-                        <?= ikon('mata') ?>
-                        Lihat Order & Konfirmasi
-                    </button>
-                </div>
-            </article>
-        `;
-
-        const listContainer = document.getElementById("orderList");
-        listContainer.insertAdjacentHTML("afterbegin", cardHtml);
-
-        hitungUlangNotif();
-        tampilkanToast("🔔 Order Baru Masuk!", "Pelanggan " + newOrder.pelanggan + " memesan " + newOrder.layanan + " (" + newOrder.kode + ")");
-    });
-
-    /* Tab Filter Status */
-    document.querySelectorAll(".order-tab").forEach(tab => {
-        tab.addEventListener("click", function () {
-            document.querySelectorAll(".order-tab").forEach(t => t.classList.remove("active"));
-            this.classList.add("active");
-
-            const filter = this.dataset.filter;
-            const cards = document.querySelectorAll(".order-card");
-
-            cards.forEach(card => {
-                const status = card.dataset.status;
-                if (filter === "semua") {
-                    card.style.display = "";
-                } else if (filter === "menunggu" && status.includes("menunggu")) {
-                    card.style.display = "";
-                } else if (filter === "dikonfirmasi" && status.includes("dikonfirmasi")) {
-                    card.style.display = "";
-                } else if (filter === "ditolak" && status.includes("ditolak")) {
-                    card.style.display = "";
-                } else {
-                    card.style.display = "none";
-                }
+        const bukti = el("div", "pm-bukti");
+        const thumb = el("div", "pm-thumb");
+        if (p.bukti && !/\.pdf$/i.test(p.bukti)) {
+            const img = document.createElement("img");
+            img.alt = "Bukti";
+            img.src = p.bukti;
+            img.addEventListener("error", function () {
+                thumb.innerHTML = IKON.gambar;
             });
+            thumb.appendChild(img);
+        } else {
+            thumb.innerHTML = IKON.gambar;
+        }
+        bukti.appendChild(thumb);
+
+        const bt = el("div");
+        bt.appendChild(el("b", "", p.bukti ? "Bukti Transfer Terlampir" : "Belum ada bukti transfer"));
+        bt.appendChild(el("small", "", "Transfer Bank " + p.bank));
+        bukti.appendChild(bt);
+        foot.appendChild(bukti);
+
+        const tombol = el("button", "pm-lihat");
+        tombol.type = "button";
+        tombol.innerHTML = IKON.mata;
+        tombol.appendChild(document.createTextNode(p.status === "menunggu" ? "Lihat Order & Konfirmasi" : "Lihat Rincian Order"));
+        tombol.addEventListener("click", function () { bukaModal(p); });
+        foot.appendChild(tombol);
+
+        c.appendChild(foot);
+        return c;
+    }
+
+    function render() {
+        const box = $("daftar");
+        box.innerHTML = "";
+
+        let tampil = 0;
+        PESANAN.forEach(function (p) {
+            if (filter === "semua" || p.status === filter) {
+                box.appendChild(kartu(p));
+                tampil++;
+            }
+        });
+
+        $("kosong").style.display = tampil === 0 ? "block" : "none";
+        hitung();
+    }
+
+    /* ===== tab ===== */
+    document.querySelectorAll(".pm-tab").forEach(function (tab) {
+        tab.addEventListener("click", function () {
+            document.querySelectorAll(".pm-tab").forEach(function (t) { t.classList.remove("aktif"); });
+            tab.classList.add("aktif");
+            filter = tab.dataset.filter;
+            render();
         });
     });
 
-    /* Tutup Modal saat klik di luar kotak */
-    document.getElementById("modalOrder").addEventListener("click", function (e) {
-        if (e.target === this) tutupModalOrder();
+    /* ===== kirim keputusan ke server ===== */
+    function kirim(p, aksi, alasan) {
+        const f = new FormData();
+        f.append("id", p.id);
+        f.append("aksi", aksi);
+        f.append("alasan", alasan);
+        return fetch(URL_PROSES, { method: "POST", body: f, credentials: "same-origin" })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) { alert(j.pesan || "Gagal menyimpan."); return false; }
+                return true;
+            })
+            .catch(function () { alert("Tidak dapat terhubung ke server."); return false; });
+    }
+
+    /* ===== modal rincian ===== */
+    function item(label, nilai) {
+        const w = el("div", "pm-item");
+        w.appendChild(el("small", "", label));
+        w.appendChild(el("b", "", nilai));
+        return w;
+    }
+
+    function baris(label, nilai, akhir) {
+        const r = el("div", "pm-baris" + (akhir ? " akhir" : ""));
+        r.appendChild(el("span", "", label));
+        r.appendChild(el("span", "", nilai));
+        return r;
+    }
+
+    function bukaModal(p) {
+        terbuka = p;
+        const isi = $("modalIsi");
+        isi.innerHTML = "";
+
+        const head = el("div", "pm-dlg-head");
+        head.appendChild(el("h2", "", p.kode));
+        head.appendChild(el("span", "pm-pil " + p.status, LABEL[p.status]));
+        isi.appendChild(head);
+
+        const g = el("div", "pm-grid");
+        g.appendChild(item("Nama Pelanggan", p.nama));
+        g.appendChild(item("No. Telepon", p.telepon));
+        g.appendChild(item("Nama Salon", p.salon));
+        g.appendChild(item("Tanggal Booking", p.tanggal));
+        g.appendChild(item("Jam Booking", p.jam));
+        g.appendChild(item("Metode Pembayaran", "Transfer Bank " + p.bank));
+        g.appendChild(item("Dibuat", p.waktu));
+        isi.appendChild(g);
+
+        isi.appendChild(el("h3", "pm-sub", "Layanan yang Dipesan"));
+        const daftarItem = el("div");
+        p.items.forEach(function (it) {
+            const b = el("div", "pm-baris");
+            const kiri = el("span");
+            kiri.textContent = it.nama + " — " + it.layanan
+                + (it.warna ? " (" + it.warna + ")" : "")
+                + (it.model ? " · " + it.model : "")
+                + " · " + it.tanggal + " " + it.jam
+                + " · Pegawai: " + it.pegawai + (it.saya ? " (Anda)" : "");
+            b.appendChild(kiri);
+            b.appendChild(el("span", "", rupiah(it.harga)));
+            daftarItem.appendChild(b);
+        });
+        isi.appendChild(daftarItem);
+
+        isi.appendChild(el("h3", "pm-sub", "Bukti Transfer"));
+
+        if (!p.bukti) {
+            const k = el("div", "pm-gambar-kosong");
+            k.style.display = "flex";
+            k.innerHTML = IKON.gambar;
+            k.appendChild(document.createTextNode("Pelanggan belum mengunggah bukti transfer."));
+            isi.appendChild(k);
+        } else if (/\.pdf$/i.test(p.bukti)) {
+            const lnk = document.createElement("a");
+            lnk.href = p.bukti;
+            lnk.target = "_blank";
+            lnk.rel = "noopener";
+            lnk.textContent = "Buka bukti transfer (PDF)";
+            lnk.className = "pm-btn tolak";
+            isi.appendChild(lnk);
+        } else {
+            const img = document.createElement("img");
+            img.className = "pm-gambar";
+            img.alt = "Bukti Transfer";
+            img.src = p.bukti;
+
+            const kosong = el("div", "pm-gambar-kosong");
+            kosong.innerHTML = IKON.gambar;
+            kosong.appendChild(document.createTextNode("Bukti transfer tidak ditemukan."));
+
+            img.addEventListener("error", function () {
+                img.style.display = "none";
+                kosong.style.display = "flex";
+            });
+            isi.appendChild(img);
+            isi.appendChild(kosong);
+        }
+
+        const rincian = el("div");
+        rincian.style.marginTop = "22px";
+        rincian.appendChild(baris("Total Pembayaran", rupiah(p.total), true));
+        isi.appendChild(rincian);
+
+        if (p.status === "ditolak" && p.alasan) {
+            isi.appendChild(el("div", "pm-alasan", "Alasan penolakan: " + p.alasan));
+        }
+
+        if (p.status === "menunggu" && p.bukti) {
+            const aksi = el("div", "pm-aksi");
+
+            const terima = el("button", "pm-btn terima");
+            terima.type = "button";
+            terima.innerHTML = IKON.cek;
+            terima.appendChild(document.createTextNode("Terima Pembayaran"));
+            terima.addEventListener("click", function () {
+                if (!confirm("Apakah bukti transfer sudah benar dan pembayaran diterima?")) return;
+                kirim(p, "terima", "").then(function (ok) {
+                    if (ok) {
+                        p.status = "dikonfirmasi";
+                        p.baru = false;
+                        tutupModal();
+                        render();
+                        alert("Pembayaran diterima. Booking " + p.kode + " berhasil dikonfirmasi.");
+                    }
+                });
+            });
+
+            const tolak = el("button", "pm-btn tolak");
+            tolak.type = "button";
+            tolak.innerHTML = IKON.tutup;
+            tolak.appendChild(document.createTextNode("Tolak Pembayaran"));
+            tolak.addEventListener("click", function () {
+                const alasan = prompt("Masukkan alasan penolakan bukti transfer:");
+                if (!alasan || alasan.trim() === "") return;
+                kirim(p, "tolak", alasan.trim()).then(function (ok) {
+                    if (ok) {
+                        p.status = "ditolak";
+                        p.baru = false;
+                        p.alasan = alasan.trim();
+                        tutupModal();
+                        render();
+                        alert("Bukti transfer ditolak.");
+                    }
+                });
+            });
+
+            aksi.appendChild(terima);
+            aksi.appendChild(tolak);
+            isi.appendChild(aksi);
+        }
+
+        $("modal").classList.add("show");
+    }
+
+    function tutupModal() {
+        $("modal").classList.remove("show");
+        terbuka = null;
+    }
+
+    $("btnTutup").addEventListener("click", tutupModal);
+
+    $("modal").addEventListener("click", function (e) {
+        if (e.target === this) tutupModal();
     });
 
     document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") {
-            tutupModalOrder();
-            document.getElementById("modalZoom").classList.remove("show");
-        }
+        if (e.key === "Escape" && terbuka) tutupModal();
     });
 
-    </script>
-    <!-- Script Interaktivitas Global Admin & Ripple Wave -->
+    /* ===== notifikasi pesanan baru (cek ke server tiap 20 detik) ===== */
+    let timerToast = null;
+
+    function tampilToast() {
+        const t = $("toast");
+        t.classList.add("show");
+        clearTimeout(timerToast);
+        timerToast = setTimeout(function () { t.classList.remove("show"); }, 4500);
+    }
+
+    function cekBaru() {
+        if (terbuka) return;                         // jangan ganggu saat rincian dibuka
+        fetch("detail_booking.php?json=1", { credentials: "same-origin" })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) return;
+                const lama = {};
+                PESANAN.forEach(function (p) { lama[p.id] = true; });
+                const adaBaru = j.pesanan.some(function (p) { return !lama[p.id]; });
+                PESANAN = j.pesanan;
+                render();
+                if (adaBaru) tampilToast();
+            })
+            .catch(function () {});
+    }
+    setInterval(cekBaru, 20000);
+
+    render();
+
+})();
+
+</script>
+
+    <!-- Script sidebar, menu pengguna, dan efek: sama dengan dashboard.php -->
     <script src="../admin/js/admin.js"></script>
 </body>
 </html>

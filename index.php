@@ -60,12 +60,8 @@
 <span class="brand-sub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 16 19 3M16 16 5 3"/></svg> Salon Booking</span>
 </a>
 <div class="header-right">
-<?php if (!empty($_SESSION['user'])): ?>
-<a href="customer/dashboard.php" class="btn-solid">Dashboard</a>
-<?php else: ?>
 <a href="login.php" class="btn-ghost">Masuk</a>
 <a href="daftar.php" class="btn-solid">Daftar</a>
-<?php endif; ?>
 </div>
 </header>
 

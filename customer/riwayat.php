@@ -1,13 +1,26 @@
 <?php
 /* =====================================================================
    RESERVIN — RIWAYAT RESERVASI (customer/riwayat.php)
-   Halaman riwayat transaksi dan status booking pelanggan:
+   Data booking diambil dari database (reservasi, detail_reservasi,
+   layanan, pegawai, salon, transaksi) milik customer yang login.
    - Filter tab status (Semua, Akan Datang, Selesai, Dibatalkan)
    - Kartu rincian booking & status pembayaran
    - Modal ubah jadwal fleksibel dengan kalender interaktif
    - Modal detail transaksi / invoice digital (cetak & PDF)
    ===================================================================== */
+// mulai session dulu supaya login terbaca
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// hanya customer yang sudah login boleh membuka halaman ini
+if (empty($_SESSION['user']) || ($_SESSION['user']['peran'] ?? '') !== 'pelanggan') {
+    header('Location: ../login.php');
+    exit;
+}
+
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/../koneksi.php';   // supaya $pdo tersedia
 
 $page_title   = 'Riwayat Booking';
 $current_page = 'riwayat.php';
@@ -15,55 +28,56 @@ $body_class   = 'p-riwayat';
 
 $sekarang = time();
 
-// Data riwayat booking (dapat dihubungkan ke query database)
-$bookings = [
-    [
-        'kode'   => 'RSV-004',
-        'salon'  => 'Luna Salon',
-        'kota'   => 'Bandung',
-        'dibuat' => '2026-10-29 14:20',
-        'bayar'  => 'menunggu',
-        'batal'  => false,
-        'orang'  => [
-            ['nama' => 'Rina (Saya)',  'layanan' => 'Creambath', 'pegawai' => 'Rani',  'waktu' => '2026-11-01 18:00', 'harga' => 100000],
-            ['nama' => 'Dewi (Teman)', 'layanan' => 'Facial',    'pegawai' => 'Sinta', 'waktu' => '2026-11-01 19:00', 'harga' => 120000],
-        ],
-    ],
-    [
-        'kode'   => 'RSV-003',
-        'salon'  => 'Luna Salon',
-        'kota'   => 'Bandung',
-        'dibuat' => '2026-10-30 09:05',
-        'bayar'  => 'lunas',
-        'batal'  => false,
-        'orang'  => [
-            ['nama' => 'Rina (Saya)', 'layanan' => 'Potong Rambut', 'pegawai' => 'Dewi', 'waktu' => '2026-11-04 10:00', 'harga' => 75000],
-        ],
-    ],
-    [
-        'kode'   => 'RSV-002',
-        'salon'  => 'Luna Salon',
-        'kota'   => 'Bandung',
-        'dibuat' => '2026-10-15 16:40',
-        'bayar'  => 'lunas',
-        'batal'  => false,
-        'orang'  => [
-            ['nama' => 'Rina (Saya)',  'layanan' => 'Potong Rambut', 'pegawai' => 'Rani',  'waktu' => '2026-10-19 17:40', 'harga' => 75000],
-            ['nama' => 'Dewi (Teman)', 'layanan' => 'Facial',        'pegawai' => 'Sinta', 'waktu' => '2026-10-19 18:40', 'harga' => 120000],
-        ],
-    ],
-    [
-        'kode'   => 'RSV-001',
-        'salon'  => 'Luna Salon',
-        'kota'   => 'Bandung',
-        'dibuat' => '2026-10-12 11:15',
-        'bayar'  => 'lunas',
-        'batal'  => false,
-        'orang'  => [
-            ['nama' => 'Rina (Saya)', 'layanan' => 'Creambath', 'pegawai' => 'Rani', 'waktu' => '2026-10-17 18:00', 'harga' => 100000],
-        ],
-    ],
-];
+// ---- akun yang sedang login ----
+$idUser   = (int)($_SESSION['user']['id'] ?? 0);
+$namaAkun = $_SESSION['user']['nama'] ?? '';
+
+// ---- ambil semua booking milik akun ini dari database ----
+$q = $pdo->prepare("
+    SELECT r.id_reservasi, r.tanggal_dibuat, r.status AS status_reservasi,
+           t.status_bayar,
+           d.nama_pelanggan, d.jadwal,
+           l.nama_layanan, l.harga,
+           p.nama_pegawai,
+           s.id_salon, s.nama_salon, s.kota
+    FROM reservasi r
+    JOIN detail_reservasi d ON d.id_reservasi = r.id_reservasi
+    JOIN layanan l          ON l.id_layanan   = d.id_layanan
+    JOIN salon s            ON s.id_salon     = l.id_salon
+    LEFT JOIN pegawai p     ON p.id_pegawai   = d.id_pegawai
+    LEFT JOIN transaksi t   ON t.id_reservasi = r.id_reservasi
+    WHERE r.id_user = ?
+    ORDER BY r.id_reservasi DESC, d.id_detail
+");
+$q->execute([$idUser]);
+
+$bookings = [];
+foreach ($q->fetchAll() as $r) {
+    $id = (int)$r['id_reservasi'];
+
+    if (!isset($bookings[$id])) {
+        $bookings[$id] = [
+            'kode'      => sprintf('RSV-%03d', $id),
+            'id_salon'  => (int)$r['id_salon'],
+            'salon'     => $r['nama_salon'],
+            'kota'      => $r['kota'],
+            'dibuat'    => $r['tanggal_dibuat'],
+            'bayar'     => $r['status_bayar'] ?? 'menunggu',   // menunggu / lunas / ditolak
+            'batal'     => $r['status_reservasi'] === 'batal',
+            'db_status' => $r['status_reservasi'],
+            'orang'     => [],
+        ];
+    }
+
+    $bookings[$id]['orang'][] = [
+        'nama'    => $r['nama_pelanggan'] . ($r['nama_pelanggan'] === $namaAkun ? ' (Saya)' : ' (Teman)'),
+        'layanan' => $r['nama_layanan'],
+        'pegawai' => $r['nama_pegawai'] ?? '-',
+        'waktu'   => $r['jadwal'],
+        'harga'   => (int)$r['harga'],
+    ];
+}
+$bookings = array_values($bookings);
 
 // Hitung status, total akumulasi, dan waktu mulai-selesai
 $hitung = ['akan' => 0, 'selesai' => 0, 'dibatalkan' => 0];
@@ -87,7 +101,7 @@ foreach ($bookings as &$b) {
 
     if ($b['batal']) {
         $b['status'] = 'dibatalkan';
-    } elseif ($akhir < $sekarang) {
+    } elseif ($b['db_status'] === 'selesai' || $akhir < $sekarang) {
         $b['status'] = 'selesai';
     } else {
         $b['status'] = 'akan';
@@ -196,8 +210,8 @@ function bukaInvoice(kode) {
     baris("Salon", d.salon + " · " + d.kota);
     baris("Status booking", d.status);
     baris("Status pembayaran",
-        d.bayar === "lunas" ? "Lunas" : "Menunggu verifikasi",
-        { kelas: d.bayar === "lunas" ? "lunas" : "menunggu" });
+        d.bayar === "lunas" ? "Lunas" : (d.bayar === "ditolak" ? "Ditolak" : "Menunggu verifikasi"),
+        { kelas: d.bayar === "lunas" ? "lunas" : (d.bayar === "ditolak" ? "dibatalkan" : "menunggu") });
     baris("Metode pembayaran", "Transfer Bank (Bayar Penuh)");
     box.appendChild(meta);
 
@@ -444,6 +458,8 @@ require __DIR__ . '/includes/header.php';
                         <span class="rv-b <?= e($b['status']) ?>"><?= e($labelStatus) ?></span>
                         <?php if ($b['bayar'] === 'lunas'): ?>
                             <span class="rv-b lunas">Lunas</span>
+                        <?php elseif ($b['bayar'] === 'ditolak'): ?>
+                            <span class="rv-b dibatalkan">Pembayaran Ditolak</span>
                         <?php else: ?>
                             <span class="rv-b menunggu">Menunggu Verifikasi</span>
                         <?php endif; ?>
@@ -492,7 +508,7 @@ require __DIR__ . '/includes/header.php';
                 <!-- Tombol Aksi Transaksi -->
                 <div class="rv-aksi">
                     <?php if ($b['status'] === 'selesai'): ?>
-                        <a class="rv-btn utama" href="booking.php?salon=<?= urlencode($b['salon']) ?>">Booking Lagi</a>
+                        <a class="rv-btn utama" href="booking.php?id_salon=<?= (int)$b['id_salon'] ?>">Booking Lagi</a>
                     <?php endif; ?>
 
                     <button type="button" class="rv-btn" onclick="bukaInvoice('<?= e($b['kode']) ?>')">Lihat Detail Transaksi</button>

@@ -1,5 +1,5 @@
 <?php
-date_default_timezone_set('Asia/Jakarta');
+require_once __DIR__ . '/_pegawai.php';
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -17,88 +17,53 @@ function ikon($nama) {
         'cari'     => '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
         'cetak'    => '<path d="M7 9V3h10v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
         'tutup'    => '<path d="M6 6l12 12M18 6L6 18"/>',
+        'kalender' => '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
     ];
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         . ($p[$nama] ?? '') . '</svg>';
 }
 
-function rupiah($n) { return 'Rp' . number_format((int)$n, 0, ',', '.'); }
+/* pembantu: nama fungsi lama dipertahankan agar sisa halaman tidak berubah */
+function rupiah($n) { return pg_rupiah($n); }
+function tglLengkap($dt) { return pg_tgl_hari($dt); }
+function tglSingkat($dt) { return pg_tgl($dt); }
 
-$hariPendek  = [1 => 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-$bulanPendek = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-
-/* "Kam, 29 Okt 2026" */
-function tglLengkap($dt) {
-    global $hariPendek, $bulanPendek;
-    $t = strtotime($dt);
-    return $hariPendek[(int)date('N', $t)] . ', ' . date('j', $t) . ' ' . $bulanPendek[(int)date('n', $t)] . ' ' . date('Y', $t);
-}
-/* "29 Okt 2026" */
-function tglSingkat($dt) {
-    global $bulanPendek;
-    $t = strtotime($dt);
-    return date('j', $t) . ' ' . $bulanPendek[(int)date('n', $t)] . ' ' . date('Y', $t);
-}
-
-/* ===== Data contoh (nanti ganti dengan data dari database) ===== */
-
-$pegawai = ['nama' => 'Siti Amelia', 'peran' => 'Pegawai', 'inisial' => 'SA'];
-
+/* menu */
 $menu = [
-    ['dashboard.php',        'Dashboard',        'home',    false],
-    ['detail_booking.php',   'Pesanan Masuk',    'daftar',  false],
-    ['daftar_reservasi.php', 'Daftar Reservasi', 'booking', true],
+    ['dashboard.php',        'Dashboard',        'home',     false],
+    ['detail_booking.php',   'Pesanan Masuk',    'daftar',   false],
+    ['daftar_reservasi.php', 'Daftar Reservasi', 'booking',  true],
     ['jadwal_saya.php',      'Jadwal Saya',      'kalender', false],
-    ['profil.php',           'Profil',           'user',    false],
+    ['profil.php',           'Profil',           'user',     false],
 ];
 
-$salon = 'Luna Salon · Bandung';
+$salon = $pegawai['salon'];
 
 /*
- * Hanya reservasi yang sudah DIKONFIRMASI pegawai.
- * item: [nama tamu, layanan, dilayani oleh, jadwal (Y-m-d H:i), harga]
- * bayar: 'Lunas' (bayar penuh) atau 'DP' (sebagian, nilai di 'dp')
+ * Reservasi yang sudah dikonfirmasi (pembayaran lunas) milik pegawai ini.
+ * status_res: 'dikonfirmasi' = siap dilayani, invoice belum dicetak
+ *             'selesai'      = invoice sudah dicetak
  */
-$reservasi = [
-    [
-        'kode' => 'RSV-002', 'pelanggan' => 'Dewi', 'telepon' => '081298765432',
-        'dibuat' => '2026-10-15 09:40', 'metode' => 'Transfer bank (bayar penuh)', 'bayar' => 'Lunas', 'dp' => 0,
-        'item' => [
-            ['Dewi (Saya)', 'Potong Rambut', 'Andi', '2026-10-17 13:00', 50000],
-        ],
-    ],
-    [
-        'kode' => 'RSV-003', 'pelanggan' => 'Maya', 'telepon' => '081377788899',
-        'dibuat' => '2026-10-16 11:05', 'metode' => 'Transfer bank (bayar penuh)', 'bayar' => 'Lunas', 'dp' => 0,
-        'item' => [
-            ['Maya (Saya)', 'Hair Spa', 'Dewi', '2026-10-18 15:00', 150000],
-        ],
-    ],
-    [
-        'kode' => 'RSV-004', 'pelanggan' => 'Rina', 'telepon' => '081234567890',
-        'dibuat' => '2026-10-29 14:20', 'metode' => 'Transfer bank (bayar penuh)', 'bayar' => 'Lunas', 'dp' => 0,
-        'item' => [
-            ['Rina (Saya)',   'Creambath', 'Rani', '2026-11-01 18:00', 100000],
-            ['Dewi (Teman)',  'Facial',    'Maya', '2026-11-01 19:00', 120000],
-        ],
-    ],
-    [
-        'kode' => 'RSV-005', 'pelanggan' => 'Sinta', 'telepon' => '081355566677',
-        'dibuat' => '2026-10-30 10:15', 'metode' => 'Transfer bank (DP 50%)', 'bayar' => 'DP', 'dp' => 125000,
-        'item' => [
-            ['Sinta (Saya)', 'Hair Coloring', 'Rani', '2026-11-02 11:00', 250000],
-        ],
-    ],
-];
-
-/* hitung total & urutkan menurut jadwal terdekat */
-foreach ($reservasi as $i => $r) {
-    $total = 0;
-    foreach ($r['item'] as $it) { $total += $it[4]; }
-    $reservasi[$i]['total']   = $total;
-    $reservasi[$i]['dibayar'] = $r['bayar'] === 'Lunas' ? $total : $r['dp'];
-    $reservasi[$i]['sisa']    = $total - $reservasi[$i]['dibayar'];
-    $reservasi[$i]['jadwal']  = $r['item'][0][3];
+$reservasi = [];
+foreach (pg_ambil_pesanan($pdo, $ID_PEGAWAI) as $p) {
+    if (!in_array($p['status_res'], ['dikonfirmasi', 'selesai'], true)) continue;
+    $r = pg_ringkas($p);
+    $item = [];
+    foreach ($p['items'] as $it) {
+        $item[] = [$it['nama'], $it['layanan'], $it['pegawai'], $it['jadwal'], $it['harga']];
+    }
+    $reservasi[] = [
+        'id'        => $p['id'],
+        'kode'      => $p['kode'],
+        'pelanggan' => $p['nama'],
+        'telepon'   => $p['telepon'],
+        'dibuat'    => $p['dibuat'],
+        'status'    => $p['status_res'],
+        'terbit'    => $p['tgl_terbit'],
+        'item'      => $item,
+        'total'     => $p['total'],
+        'jadwal'    => $r['awal'],
+    ];
 }
 usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']); });
 ?>
@@ -114,7 +79,28 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
     <!-- CSS Terpadu Matching Admin & Customer -->
     <link rel="stylesheet" href="../admin/css/admin.css">
     <link rel="stylesheet" href="pegawai.css">
-    <!-- Halaman ini berdiri sendiri: semua gaya ada di blok
+    <!-- Gaya cetak invoice: hanya kotak invoice yang tampil, tanpa animasi/bayangan/tombol -->
+    <style>
+        @media print {
+            html, body, body.ad-body { height: auto !important; overflow: visible !important; background: #fff !important; }
+            .ad-side, .ad-overlay, .ad-wrap, .ad-noprint { display: none !important; }
+            .ad-modal {
+                position: static !important; display: block !important; inset: auto !important;
+                padding: 0 !important; background: none !important; overflow: visible !important;
+                backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+                animation: none !important; opacity: 1 !important;
+            }
+            .ad-modal-box {
+                position: static !important; width: 100% !important; max-width: none !important;
+                margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+                box-shadow: none !important; animation: none !important; opacity: 1 !important; transform: none !important;
+            }
+            /* admin.css menyembunyikan semua anak <body> kecuali #invoiceModal; modal di sini bernama #modalInvoice */
+            html body > #modalInvoice { display: block !important; }
+            .ad-inv:not([hidden]) { display: block !important; }
+            .ad-inv[hidden] { display: none !important; }
+        }
+    </style>
 </head>
 <body class="ad-body">
 
@@ -235,11 +221,11 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                     </div>
 
                     <div class="ad-field">
-                        <label for="filterBayar">Pembayaran</label>
+                        <label for="filterBayar">Status</label>
                         <select id="filterBayar">
                             <option value="">Semua</option>
-                            <option value="Lunas">Lunas</option>
-                            <option value="DP">DP</option>
+                            <option value="dikonfirmasi">Siap dilayani</option>
+                            <option value="selesai">Selesai (invoice tercetak)</option>
                         </select>
                     </div>
 
@@ -259,7 +245,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                                 <th>Layanan</th>
                                 <th>Tanggal</th>
                                 <th>Jam</th>
-                                <th>Pembayaran</th>
+                                <th>Status</th>
                                 <th>Aksi</th>
                             </tr>
                         </thead>
@@ -272,7 +258,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                                 <tr class="baris"
                                     data-cari="<?= e(mb_strtolower($r['pelanggan'] . ' ' . $r['kode'])) ?>"
                                     data-tanggal="<?= e(date('Y-m-d', strtotime($r['jadwal']))) ?>"
-                                    data-bayar="<?= e($r['bayar']) ?>">
+                                    data-bayar="<?= e($r['status']) ?>" data-id="<?= (int)$r['id'] ?>">
                                     <td class="kode"><?= e($r['kode']) ?></td>
                                     <td>
                                         <?= e($r['pelanggan']) ?>
@@ -282,10 +268,10 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                                     <td><?= e(tglSingkat($r['jadwal'])) ?></td>
                                     <td><?= e(date('H:i', strtotime($r['jadwal']))) ?></td>
                                     <td>
-                                        <span class="ad-pil <?= $r['bayar'] === 'Lunas' ? 'ok' : 'dp' ?>"><?= $r['bayar'] === 'Lunas' ? 'Lunas' : 'DP' ?></span>
+                                        <span class="ad-pil <?= $r['status'] === 'selesai' ? 'ok' : 'dp' ?> st-baris"><?= $r['status'] === 'selesai' ? 'Selesai' : 'Siap dilayani' ?></span>
                                     </td>
                                     <td>
-                                        <button type="button" class="ad-mini btn-detail" data-invoice="inv-<?= e($r['kode']) ?>">Detail</button>
+                                        <button type="button" class="ad-mini btn-detail" data-invoice="inv-<?= e($r['kode']) ?>" data-id="<?= (int)$r['id'] ?>">Detail</button>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -312,7 +298,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
             <button type="button" class="ad-x ad-noprint" id="btnX" aria-label="Tutup"><?= ikon('tutup') ?></button>
 
             <?php foreach ($reservasi as $r): ?>
-                <div class="ad-inv" id="inv-<?= e($r['kode']) ?>" hidden>
+                <div class="ad-inv" id="inv-<?= e($r['kode']) ?>" data-id="<?= (int)$r['id'] ?>" hidden>
 
                     <div class="inv-kop">
                         <div class="inv-merk">
@@ -348,15 +334,19 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                         </div>
                         <div>
                             <small>Status Booking</small>
-                            <b>Dikonfirmasi</b>
+                            <b class="st-booking"><?= $r['status'] === 'selesai' ? 'Selesai' : 'Dikonfirmasi' ?></b>
                         </div>
                         <div>
                             <small>Status Pembayaran</small>
-                            <span class="ad-pil <?= $r['bayar'] === 'Lunas' ? 'ok' : 'dp' ?>"><?= $r['bayar'] === 'Lunas' ? 'Lunas' : 'DP dibayar' ?></span>
+                            <span class="ad-pil ok">Lunas</span>
                         </div>
                         <div>
                             <small>Metode Pembayaran</small>
-                            <b><?= e($r['metode']) ?></b>
+                            <b>Transfer bank</b>
+                        </div>
+                        <div>
+                            <small>Tanggal Terbit</small>
+                            <b class="tgl-terbit"><?= $r['terbit'] ? e(tglLengkap($r['terbit']) . ' · ' . date('H.i', strtotime($r['terbit']))) : 'Terbit saat dicetak' ?></b>
                         </div>
                     </div>
 
@@ -377,17 +367,6 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                         <span>TOTAL (<?= count($r['item']) ?> ORANG)</span>
                         <span><?= e(rupiah($r['total'])) ?></span>
                     </div>
-
-                    <?php if ($r['bayar'] !== 'Lunas'): ?>
-                        <div class="inv-baris">
-                            <span>DP dibayarkan</span>
-                            <span><?= e(rupiah($r['dibayar'])) ?></span>
-                        </div>
-                        <div class="inv-baris sisa">
-                            <span>Sisa pembayaran (dibayar di salon)</span>
-                            <span><?= e(rupiah($r['sisa'])) ?></span>
-                        </div>
-                    <?php endif; ?>
 
                     <p class="inv-catatan">Invoice ini dibuat otomatis oleh sistem Reservin.</p>
 
@@ -471,8 +450,37 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
         });
     });
 
+    function idAktif() {
+        const d = document.querySelector(".ad-inv:not([hidden])");
+        return d ? d : null;
+    }
+
     document.getElementById("btnCetak").addEventListener("click", function () {
-        window.print();
+        const inv = idAktif();
+        if (!inv) return;
+
+        /* catat penerbitan invoice di database (hanya pertama kali), lalu cetak */
+        const f = new FormData();
+        f.append("id", inv.dataset.id);
+
+        fetch("cetak_invoice.php", { method: "POST", body: f, credentials: "same-origin" })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) { alert(j.pesan || "Gagal menerbitkan invoice."); return; }
+
+                inv.querySelector(".tgl-terbit").textContent = j.tanggal_terbit;
+                inv.querySelector(".st-booking").textContent = "Selesai";
+
+                const tr = document.querySelector('tr.baris[data-id="' + inv.dataset.id + '"]');
+                if (tr) {
+                    tr.dataset.bayar = "selesai";
+                    const pil = tr.querySelector(".st-baris");
+                    pil.textContent = "Selesai";
+                    pil.className = "ad-pil ok st-baris";
+                }
+                window.print();
+            })
+            .catch(function () { alert("Tidak dapat terhubung ke server."); });
     });
 
     document.getElementById("btnTutup").addEventListener("click", tutupInvoice);

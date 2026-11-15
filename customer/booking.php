@@ -1,54 +1,103 @@
 <?php
 /* =====================================================================
    RESERVIN — FORM RESERVASI / BOOKING (customer/booking.php)
-   Halaman pemesanan reservasi salon untuk 1 atau banyak orang:
-   - Pemilihan layanan & estimasi durasi otomatis
-   - Pilihan warna & jenis pewarnaan saat layanan "Hair Color" dipilih
-   - Pemilihan pegawai & pencegahan jadwal bentrok
-   - Kalender & jam dinamis dalam modal
-   - Rincian total biaya & upload bukti bayar
+   Data salon, layanan, pegawai, warna, model diambil dari database.
+   Konfirmasi reservasi dikirim ke simpan_booking.php.
+   Dibuka lewat: booking.php?id_salon=1
    ===================================================================== */
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/../koneksi.php';   // supaya $pdo tersedia
 
 $page_title   = 'Reservasi';
 $current_page = 'booking.php';
 $body_class   = 'p-booking';
 
-// Data salon yang dipilih dari URL atau default
-$salon = $_GET['salon'] ?? 'Luna Salon';
+// ---- salon dari link: booking.php?id_salon=1 ----
+$idSalon = (int)($_GET['id_salon'] ?? 0);
 
-// Daftar layanan salon (statis atau dari database)
-$layanan = [
-    ['nama' => 'Creambath',     'harga' => 100000, 'durasi' => 45],
-    ['nama' => 'Potong Rambut', 'harga' => 75000,  'durasi' => 30],
-    ['nama' => 'Facial',        'harga' => 120000, 'durasi' => 60],
-    ['nama' => 'Hair Spa',      'harga' => 150000, 'durasi' => 60],
-    ['nama' => 'Hair Color',    'harga' => 200000, 'durasi' => 60],
-];
+$q = $pdo->prepare("SELECT * FROM salon WHERE id_salon = ?");
+$q->execute([$idSalon]);
+$dataSalon = $q->fetch();
 
-// Nama layanan yang memunculkan panel pilihan warna rambut
+if (!$dataSalon) {                       // id tidak valid -> balik ke pilihan salon
+    header('Location: pilih_salon.php');
+    exit;
+}
+
+$salon = $dataSalon['nama_salon'];       // nama salon, dipakai di bagian bawah halaman
+
+// ---- jam buka/tutup dari kolom jam_operasional (contoh: "09.00 - 20.00") ----
+$jamBuka  = 9;
+$jamTutup = 20;
+if (preg_match('/(\d{1,2})[.:]\d{2}\s*[-–]\s*(\d{1,2})[.:]\d{2}/u',
+               $dataSalon['jam_operasional'] ?? '', $m)) {
+    $jamBuka  = (int)$m[1];
+    $jamTutup = (int)$m[2];
+}
+
+// ---- fasilitas salon ----
+$q = $pdo->prepare("SELECT nama_fasilitas FROM fasilitas WHERE id_salon = ? ORDER BY id_fasilitas");
+$q->execute([$idSalon]);
+$fasilitas = $q->fetchAll(PDO::FETCH_COLUMN);
+
+// ---- layanan salon ----
+$q = $pdo->prepare("SELECT * FROM layanan WHERE id_salon = ? ORDER BY id_layanan");
+$q->execute([$idSalon]);
+
+$layanan   = [];
+$idLayanan = [];                         // nama layanan -> id_layanan
+foreach ($q->fetchAll() as $r) {
+    $layanan[] = [
+        'nama'   => $r['nama_layanan'],
+        'harga'  => (int)$r['harga'],
+        'durasi' => (int)($r['durasi_menit'] ?? 60),   // 60 menit kalau kolom belum ada
+    ];
+    $idLayanan[$r['nama_layanan']] = (int)$r['id_layanan'];
+}
+
+// Nama layanan yang memunculkan panel warna dan panel model
 $layanan_warna = 'Hair Color';
+$layanan_model = 'Potong Rambut';
 
-// Pilihan warna rambut (data contoh, nantinya diganti dari database:
-// ambil hanya warna yang berstatus tersedia)
-$warna_rambut = [
-    ['nama' => 'Hitam',      'hex' => '#1c1512'],
-    ['nama' => 'Dark Brown', 'hex' => '#3b2418'],
-    ['nama' => 'Chestnut',   'hex' => '#8a4b2d'],
-    ['nama' => 'Burgundy',   'hex' => '#6d1a36'],
-    ['nama' => 'Ash Blonde', 'hex' => '#c9b79c'],
-];
+// ---- model potongan milik layanan "Potong Rambut" salon ini ----
+$model_rambut = [];
+if (isset($idLayanan[$layanan_model])) {
+    $q = $pdo->prepare("SELECT nama_model, gambar FROM model_rambut
+                        WHERE id_layanan = ? AND tersedia = 1 ORDER BY id_model");
+    $q->execute([$idLayanan[$layanan_model]]);
+    foreach ($q->fetchAll() as $r) {
+        $model_rambut[] = [
+            'nama'   => $r['nama_model'],
+            'gambar' => $r['gambar'] ? '../' . $r['gambar'] : '',
+        ];
+    }
+}
+
+// ---- warna rambut milik layanan "Hair Color" salon (hanya yang tersedia) ----
+$warna_rambut = [];
+if (isset($idLayanan[$layanan_warna])) {
+    $q = $pdo->prepare("SELECT nama_warna, kode_hex FROM warna_rambut
+                        WHERE id_layanan = ? AND tersedia = 1 ORDER BY id_warna");
+    $q->execute([$idLayanan[$layanan_warna]]);
+    foreach ($q->fetchAll() as $r) {
+        $warna_rambut[] = ['nama' => $r['nama_warna'], 'hex' => $r['kode_hex']];
+    }
+}
 
 // Pilihan jenis pewarnaan
 $jenis_warna = ['Full Color', 'Balayage', 'Highlight'];
 
-// Daftar pegawai salon (statis atau dari database)
-$pegawai = [
-    'Rani - Hair Stylist',
-    'Dewi - Hair Stylist',
-    'Sinta - Beautician',
-    'Putri - Terapis',
-];
+// ---- pegawai salon ini ----
+$q = $pdo->prepare("SELECT id_pegawai, nama_pegawai, specialist FROM pegawai WHERE id_salon = ? ORDER BY id_pegawai");
+$q->execute([$idSalon]);
+
+$pegawai   = [];
+$pegawaiId = [];                         // teks di dropdown -> id_pegawai
+foreach ($q->fetchAll() as $r) {
+    $label = $r['nama_pegawai'] . (!empty($r['specialist']) ? ' - ' . $r['specialist'] : '');
+    $pegawai[]         = $label;
+    $pegawaiId[$label] = (int)$r['id_pegawai'];
+}
 
 // Style panel warna + script interaktivitas form multi-orang, kalkulasi harga, dan popup jadwal
 $extra_js = '
@@ -167,22 +216,72 @@ $extra_js = '
     font-size: 12px;
     color: var(--muted, #70655e);
 }
+
+/* ===== KARTU PILIHAN MODEL POTONGAN ===== */
+.model-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.model-item {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+    background: #fff;
+    border: 1px solid var(--line, #e6dccf);
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    color: var(--ink, #2b1e19);
+    transition: border-color .15s ease, transform .15s ease, background-color .15s ease;
+}
+.model-item img {
+    display: block;
+    width: 100%;
+    height: 150px;
+    object-fit: cover;
+    object-position: top;
+}
+.model-item .model-nama {
+    padding: 12px 8px;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: center;
+}
+.model-item:hover {
+    border-color: var(--tan-dark, #b08d62);
+    transform: translateY(-2px);
+}
+.model-item.active {
+    border-color: var(--ink, #2b1e19);
+    box-shadow: 0 0 0 1px var(--ink, #2b1e19);
+    background: #faf6f0;
+}
+.model-item.active .model-nama { font-weight: 700; }
+.model-item.active .model-nama::before { content: "✓ "; }
 </style>
 <script>
 const SALON         = ' . json_encode($salon) . ';
+const ID_SALON      = ' . (int)$idSalon . ';
+const ID_LAYANAN    = ' . json_encode($idLayanan) . ';
+const ID_PEGAWAI    = ' . json_encode($pegawaiId) . ';
 const LAYANAN       = ' . json_encode($layanan) . ';
 const LAYANAN_WARNA = ' . json_encode($layanan_warna) . ';
+const LAYANAN_MODEL = ' . json_encode($layanan_model) . ';
+const MODEL         = ' . json_encode($model_rambut) . ';
 const WARNA         = ' . json_encode($warna_rambut) . ';
 const JENIS_WARNA   = ' . json_encode($jenis_warna) . ';
 const PEGAWAI       = ' . json_encode($pegawai) . ';
 const MAX_UKURAN    = 2 * 1024 * 1024; // 2 MB
-const JAM_BUKA      = 9, JAM_TUTUP = 20;
+const JAM_BUKA      = ' . (int)$jamBuka . ', JAM_TUTUP = ' . (int)$jamTutup . ';
 
 /* Data tiap orang: layanan, pilihan warna, pegawai, tanggal, jam */
 function orangBaru(nama, utama) {
     return {
         nama: nama, utama: utama, layanan: [],
-        warna: "", warnaHex: "", jenisWarna: JENIS_WARNA[0],
+        warna: "", warnaHex: "", jenisWarna: JENIS_WARNA[0], model: "",
         pegawai: "", tanggal: null, jam: ""
     };
 }
@@ -190,6 +289,7 @@ function orangBaru(nama, utama) {
 let orang = [ orangBaru("Saya", true) ];
 let aktif = -1; // Indeks orang yang sedang diatur jadwalnya
 let tmp   = { tanggal: null, jam: "" };
+let sedangKirim = false;
 
 function rupiah(n) {
     return "Rp" + Number(n).toLocaleString("id-ID");
@@ -233,6 +333,11 @@ function pakaiWarna(o) {
 function teksWarna(o) {
     if (!o.warna) return "belum dipilih";
     return o.warna + " (" + o.jenisWarna + ")";
+}
+
+/* Model potongan */
+function pakaiModel(o) {
+    return o.layanan.indexOf(LAYANAN_MODEL) !== -1;
 }
 
 /* Estimasi Durasi */
@@ -305,28 +410,12 @@ function panelWarna(o) {
         grid.appendChild(b);
     });
 
-    // Warna lainnya (pilih bebas lewat color picker)
-    const adaKustom = o.warna !== "" && !WARNA.some(function (w) { return w.nama === o.warna; });
-    const c = el("label", "warna-item custom" + (adaKustom ? " active" : ""));
-
-    const swK = el("span", "warna-swatch", adaKustom ? "" : "+");
-    if (adaKustom) swK.style.background = o.warnaHex;
-    c.appendChild(swK);
-    c.appendChild(el("span", "", adaKustom ? "Kustom" : "Lainnya"));
-
-    const picker = document.createElement("input");
-    picker.type = "color";
-    picker.value = o.warnaHex || "#8b5a3c";
-    picker.onchange = function () {
-        o.warna = "Kustom " + picker.value.toUpperCase();
-        o.warnaHex = picker.value;
-        renderOrang();
-        renderRincian();
-    };
-    c.appendChild(picker);
-    grid.appendChild(c);
-
-    p.appendChild(grid);
+    // Customer hanya bisa memilih warna yang disediakan salon
+    if (WARNA.length === 0) {
+        p.appendChild(el("p", "wp-catatan", "Belum ada warna yang tersedia. Hubungi salon untuk informasi warna."));
+    } else {
+        p.appendChild(grid);
+    }
 
     // Jenis pewarnaan
     p.appendChild(el("span", "wp-judul", "Jenis pewarnaan"));
@@ -345,6 +434,50 @@ function panelWarna(o) {
     p.appendChild(row);
 
     p.appendChild(el("p", "wp-catatan", "Hasil warna bisa sedikit berbeda tergantung kondisi rambut. Stylist akan berkonsultasi lebih dulu."));
+    return p;
+}
+
+/* Panel pilihan model potongan (muncul saat Potong Rambut dicentang, pilih 1) */
+function panelModel(o) {
+    const p = el("div", "warna-panel");
+    p.appendChild(el("span", "wp-judul", "Model potongan"));
+
+    const info = el("div", "wp-info");
+    info.appendChild(document.createTextNode("Pilih satu model: "));
+    info.appendChild(el("b", "", o.model || "belum dipilih"));
+    p.appendChild(info);
+
+    if (MODEL.length === 0) {
+        p.appendChild(el("p", "wp-catatan", "Belum ada model yang tersedia. Sampaikan model yang kamu inginkan ke stylist."));
+        return p;
+    }
+
+    const grid = el("div", "model-grid");
+
+    MODEL.forEach(function (m) {
+        const b = el("button", "model-item" + (o.model === m.nama ? " active" : ""));
+        b.type = "button";
+
+        if (m.gambar) {
+            const img = document.createElement("img");
+            img.src = m.gambar;
+            img.alt = m.nama;
+            img.loading = "lazy";
+            b.appendChild(img);
+        }
+
+        b.appendChild(el("span", "model-nama", m.nama));
+
+        b.onclick = function () {
+            o.model = m.nama;
+            renderOrang();
+            renderRincian();
+        };
+        grid.appendChild(b);
+    });
+
+    p.appendChild(grid);
+    p.appendChild(el("p", "wp-catatan", "Hasil akhir menyesuaikan bentuk wajah dan kondisi rambut. Stylist akan berkonsultasi lebih dulu."));
     return p;
 }
 
@@ -391,6 +524,10 @@ function renderOrang() {
         // Pilihan Layanan
         card.appendChild(el("span", "p-sub", "Layanan"));
 
+        if (LAYANAN.length === 0) {
+            card.appendChild(el("div", "info", "Salon ini belum memiliki layanan."));
+        }
+
         LAYANAN.forEach(function (l) {
             const row = el("label", "cb");
             const kiri = el("span");
@@ -403,6 +540,11 @@ function renderOrang() {
                     o.layanan.push(l.nama);
                 } else {
                     o.layanan = o.layanan.filter(function (n) { return n !== l.nama; });
+                }
+
+                // Potong Rambut dilepas: hapus pilihan model
+                if (l.nama === LAYANAN_MODEL && !cb.checked) {
+                    o.model = "";
                 }
 
                 // Hair Color dilepas: hapus pilihan warna
@@ -422,8 +564,8 @@ function renderOrang() {
                     return;
                 }
 
-                // Hair Color dicentang / dilepas: tampilkan / sembunyikan panel warna
-                if (l.nama === LAYANAN_WARNA) {
+                // Hair Color / Potong Rambut dicentang atau dilepas: tampilkan / sembunyikan panelnya
+                if (l.nama === LAYANAN_WARNA || l.nama === LAYANAN_MODEL) {
                     renderOrang();
                     renderRincian();
                     return;
@@ -441,6 +583,11 @@ function renderOrang() {
             // Panel warna muncul tepat di bawah baris Hair Color
             if (l.nama === LAYANAN_WARNA && cb.checked) {
                 card.appendChild(panelWarna(o));
+            }
+
+            // Panel model muncul tepat di bawah baris Potong Rambut
+            if (l.nama === LAYANAN_MODEL && cb.checked) {
+                card.appendChild(panelModel(o));
             }
         });
 
@@ -525,6 +672,9 @@ function renderRincian() {
             });
         }
 
+        if (pakaiModel(o)) {
+            blok.appendChild(el("div", "rc-row muted", "Model potongan: " + (o.model || "belum dipilih")));
+        }
         if (pakaiWarna(o)) {
             blok.appendChild(el("div", "rc-row muted", "Warna rambut: " + teksWarna(o)));
         }
@@ -571,6 +721,11 @@ function bukaJadwal(i) {
 
     if (o.layanan.length === 0) {
         alert("Pilih minimal satu layanan untuk " + namaTampil(o, i) + " terlebih dahulu.");
+        return;
+    }
+
+    if (pakaiModel(o) && o.model === "") {
+        alert("Pilih model potongan untuk " + namaTampil(o, i) + " terlebih dahulu.");
         return;
     }
 
@@ -701,6 +856,9 @@ function ringkasPopup() {
         box.appendChild(r);
     });
 
+    if (pakaiModel(o)) {
+        box.appendChild(el("div", "rc-row muted", "Model potongan: " + (o.model || "belum dipilih")));
+    }
     if (pakaiWarna(o)) {
         box.appendChild(el("div", "rc-row muted", "Warna rambut: " + teksWarna(o)));
     }
@@ -769,8 +927,10 @@ if (buktiEl) {
     });
 }
 
-// Konfirmasi Reservasi
+// Konfirmasi Reservasi -> kirim ke simpan_booking.php
 function konfirmasi() {
+    if (sedangKirim) return;
+
     for (let i = 0; i < orang.length; i++) {
         const o = orang[i];
         const nama = namaTampil(o, i);
@@ -782,6 +942,11 @@ function konfirmasi() {
 
         if (o.layanan.length === 0) {
             alert("Pilih layanan untuk " + nama + ".");
+            return;
+        }
+
+        if (pakaiModel(o) && o.model === "") {
+            alert("Pilih model potongan untuk " + nama + ".");
             return;
         }
 
@@ -807,22 +972,44 @@ function konfirmasi() {
         return;
     }
 
-    let teks = "Reservasi berhasil diajukan!\\n\\nSalon: " + SALON + "\\n";
-
-    orang.forEach(function (o, i) {
-        teks += "\\n" + namaTampil(o, i) + "\\n"
-            + "  Layanan: " + o.layanan.join(", ") + "\\n"
-            + (pakaiWarna(o) ? "  Warna rambut: " + teksWarna(o) + "\\n" : "")
-            + "  Pegawai: " + o.pegawai + "\\n"
-            + "  Jadwal: " + o.tanggal.label + ", " + rentangJam(o.jam, durasiTotal(o))
-            + " (± " + formatDurasi(durasiTotal(o)) + ")\\n"
-            + "  Subtotal: " + rupiah(subtotal(o)) + "\\n";
+    const data = orang.map(function (o, i) {
+        return {
+            nama: namaTampil(o, i),
+            pegawai: ID_PEGAWAI[o.pegawai],
+            jadwal: o.tanggal.iso + " " + o.jam + ":00",
+            item: o.layanan.map(function (n) {
+                return {
+                    layanan: ID_LAYANAN[n],
+                    warna: n === LAYANAN_WARNA ? teksWarna(o) : "",
+                    model: n === LAYANAN_MODEL ? o.model : ""
+                };
+            })
+        };
     });
 
-    teks += "\\nTotal bayar: " + rupiah(totalSemua())
-        + "\\nBukti transfer: " + bukti.name;
+    const fd = new FormData();
+    fd.append("id_salon", ID_SALON);
+    fd.append("orang", JSON.stringify(data));
+    fd.append("bukti", bukti);
 
-    alert(teks);
+    sedangKirim = true;
+
+    fetch("simpan_booking.php", { method: "POST", body: fd })
+        .then(function (r) { return r.json(); })
+        .then(function (hasil) {
+            sedangKirim = false;
+            if (!hasil.ok) {
+                alert(hasil.pesan || "Reservasi gagal disimpan.");
+                return;
+            }
+            alert("Reservasi " + hasil.kode + " berhasil diajukan!\\n\\nTotal bayar: " + rupiah(hasil.total)
+                + "\\nStatus: menunggu verifikasi pembayaran.");
+            window.location.href = "riwayat.php";
+        })
+        .catch(function () {
+            sedangKirim = false;
+            alert("Gagal terhubung ke server. Coba lagi.");
+        });
 }
 
 // Mulai rendering awal saat DOM siap
@@ -844,8 +1031,8 @@ require __DIR__ . '/includes/header.php';
             <label>Salon Terpilih</label>
             <div class="salon">
                 <b><?= e($salon) ?></b>
-                <div class="info">&bull; Jam Buka: 09.00 - 20.00 WIB</div>
-                <div class="info">&bull; Fasilitas: WiFi &middot; Parkir &middot; Ruang Tunggu &middot; AC</div>
+                <div class="info">&bull; Jam Buka: <?= e($dataSalon['jam_operasional'] ?: '-') ?> WIB</div>
+                <div class="info">&bull; Fasilitas: <?= e($fasilitas ? implode(' · ', $fasilitas) : '-') ?></div>
             </div>
 
             <label>Orang yang Dibooking</label>
@@ -860,8 +1047,8 @@ require __DIR__ . '/includes/header.php';
             <label style="margin-top: 20px;">Metode Pembayaran</label>
             <div class="pay-box">
                 <b>Transfer Bank (Bayar Penuh)</b>
-                <div class="info">Bank BCA &middot; 1234567890</div>
-                <div class="info">a.n. Reservin Official (<?= e($salon) ?>)</div>
+                <div class="info">Bank <?= e($dataSalon['nama_bank']) ?> &middot; <?= e($dataSalon['nomor_rekening']) ?></div>
+                <div class="info">a.n. <?= e($dataSalon['atas_nama']) ?> (<?= e($salon) ?>)</div>
             </div>
 
             <label style="margin-top: 20px;" for="bukti">Upload Bukti Transfer</label>

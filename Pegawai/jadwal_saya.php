@@ -1,5 +1,5 @@
 <?php
-date_default_timezone_set('Asia/Jakarta');
+require_once __DIR__ . '/_pegawai.php';
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -23,10 +23,6 @@ function ikon($nama) {
         . ($p[$nama] ?? '') . '</svg>';
 }
 
-/* ===== Data contoh (nanti ganti dengan data dari database) ===== */
-
-$pegawai = ['nama' => 'Siti Amelia', 'peran' => 'Pegawai', 'inisial' => 'SA'];
-
 $menu = [
     ['dashboard.php',        'Dashboard',        'home',     false],
     ['detail_booking.php',   'Pesanan Masuk',    'daftar',   false],
@@ -39,15 +35,11 @@ $namaHari = [1 => 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'
 $bulan    = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 $hariIni  = (int)date('N');
 
-/*
- * Jadwal milik pegawai yang sedang login, diatur admin di halaman Pegawai.
- * Nanti dari database, contoh:
- *   SELECT hari_kerja, jam_masuk, jam_pulang FROM pegawai WHERE id = ?   (id dari sesi login)
- */
-$jadwal = ['hari' => [1, 2, 3, 4, 5, 6], 'masuk' => '09:00', 'pulang' => '17:00'];
+/* jadwal kerja: hari kerja & jam dari data pegawai / jam operasional salon */
+$jadwal = pg_jadwal($PG);
 
-/* presensi hari ini (diisi pegawai di Dashboard): null = belum, atau ['jam' => 'H:i'] */
-$presensiHariIni = null;
+/* presensi hari ini: null = belum, atau ['jam' => 'H:i'] */
+$presensiHariIni = pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 
 /* tanggal tiap hari pada pekan ini */
 $senin = strtotime('monday this week');
@@ -80,7 +72,6 @@ $namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) 
     <!-- CSS Terpadu Matching Admin & Customer -->
     <link rel="stylesheet" href="../admin/css/admin.css">
     <link rel="stylesheet" href="pegawai.css">
-    <!-- Halaman ini berdiri sendiri: semua gaya ada di blok
 </head>
 <body class="ad-body">
 

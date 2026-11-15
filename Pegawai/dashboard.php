@@ -1,5 +1,5 @@
 <?php
-date_default_timezone_set('Asia/Jakarta');
+require_once __DIR__ . '/_pegawai.php';
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -27,16 +27,8 @@ function ikon($nama) {
         . ($p[$nama] ?? '') . '</svg>';
 }
 
-$hariPendek  = [1 => 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-$bulanPendek = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-function tglHari($ts) {
-    global $hariPendek, $bulanPendek;
-    return $hariPendek[(int)date('N', $ts)] . ', ' . date('j', $ts) . ' ' . $bulanPendek[(int)date('n', $ts)] . ' ' . date('Y', $ts);
-}
-
-/* ===== Data contoh (nanti ganti dengan data dari database) ===== */
-
-$pegawai = ['nama' => 'Siti Amelia', 'panggilan' => 'Siti', 'peran' => 'Pegawai', 'inisial' => 'SA'];
+$hariPendek = [1 => 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+function tglHari($ts) { return pg_tgl_hari(date('Y-m-d H:i:s', $ts)); }
 
 $menu = [
     ['dashboard.php',        'Dashboard',        'home',    true],
@@ -46,19 +38,45 @@ $menu = [
     ['profil.php',           'Profil',           'user',    false],
 ];
 
+/* ===== data booking milik pegawai ini (dari database) ===== */
+$semuaPesanan = pg_ambil_pesanan($pdo, $ID_PEGAWAI);
+
+$hitung = ['menunggu' => 0, 'dikonfirmasi' => 0, 'selesai' => 0];
+$booking = [];                       /* booking yang jadwalnya HARI INI */
+$hariIniStr = date('Y-m-d');
+
+foreach ($semuaPesanan as $p) {
+    if ($p['status'] === 'menunggu') {
+        $hitung['menunggu']++;
+    } elseif ($p['status'] === 'dikonfirmasi') {
+        if ($p['status_res'] === 'selesai') $hitung['selesai']++;
+        else                                $hitung['dikonfirmasi']++;
+    }
+
+    if ($p['status'] === 'ditolak') continue;
+
+    $punyaku = array_values(array_filter($p['items'], function ($it) use ($hariIniStr) {
+        return $it['saya'] && substr($it['jadwal'], 0, 10) === $hariIniStr;
+    }));
+    if (!$punyaku) continue;
+
+    $label = $p['status'] === 'menunggu' ? 'Menunggu' : 'Dikonfirmasi';
+    $booking[] = [
+        $p['kode'],
+        $p['nama'],
+        implode(' + ', array_unique(array_column($punyaku, 'layanan'))),
+        pg_jam(min(array_column($punyaku, 'jadwal'))),
+        $label,
+    ];
+}
+usort($booking, function ($a, $b) { return strcmp($a[3], $b[3]); });
+
 /* [ikon, warna, nilai, judul] */
 $stat = [
-    ['daftar',  'tan',   '12',  'Total Booking'],
-    ['jam',     'amber', '4',   'Menunggu'],
-    ['cek',     'green', '8',   'Dikonfirmasi'],
-    ['bintang', 'gold',  '4.8', 'Rating'],
-];
-
-/* [kode, pelanggan, layanan, jam, status] */
-$booking = [
-    ['RSV-001', 'Rina', 'Creambath',     '10:00', 'Menunggu'],
-    ['RSV-002', 'Dewi', 'Potong Rambut', '13:00', 'Dikonfirmasi'],
-    ['RSV-003', 'Maya', 'Hair Spa',      '15:00', 'Dikonfirmasi'],
+    ['daftar',  'tan',   (string)count($semuaPesanan),     'Total Booking'],
+    ['jam',     'amber', (string)$hitung['menunggu'],      'Menunggu'],
+    ['cek',     'green', (string)$hitung['dikonfirmasi'],  'Dikonfirmasi'],
+    ['bintang', 'gold',  (string)$hitung['selesai'],       'Selesai'],
 ];
 
 /* ===== Presensi =====
@@ -69,19 +87,25 @@ $booking = [
  */
 $MENIT_PENGINGAT = 30;
 
-$jadwal       = ['masuk' => '09:00', 'pulang' => '17:00'];
-$hariKerja    = [1, 2, 3, 4, 5, 6];                       /* 1 = Senin ... 7 = Minggu */
+$jadwal       = pg_jadwal($PG);                            /* masuk, pulang */
+$hariKerja    = $jadwal['hari'];                           /* 1 = Senin ... 7 = Minggu */
 $kerjaHariIni = in_array((int)date('N'), $hariKerja, true);
 $masukTs      = strtotime(date('Y-m-d') . ' ' . $jadwal['masuk']);
 $pulangTs     = strtotime(date('Y-m-d') . ' ' . $jadwal['pulang']);
 
 /* presensi hari ini: null = belum, atau ['jam' => 'H:i'] bila sudah terkirim */
-$presensiHariIni = null;
+$presensiHariIni = pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 
-/* riwayat beberapa hari terakhir: [timestamp, jam kirim atau null] */
+/* riwayat 4 hari terakhir (hanya hari kerja): [timestamp, jam kirim atau null] */
 $riwayat = [];
-foreach ([1 => '08:51', 2 => '08:47', 3 => null, 4 => '09:02'] as $mundur => $jam) {
-    $riwayat[] = [strtotime("-$mundur day"), $jam];
+$rq = $pdo->prepare("SELECT tanggal, jam_masuk FROM presensi WHERE id_pegawai = ? AND tanggal >= ?");
+$rq->execute([$ID_PEGAWAI, date('Y-m-d', strtotime('-7 day'))]);
+$hadir = [];
+foreach ($rq->fetchAll() as $row) { $hadir[$row['tanggal']] = $row['jam_masuk'] ? substr($row['jam_masuk'], 0, 5) : null; }
+for ($mundur = 1; $mundur <= 7 && count($riwayat) < 4; $mundur++) {
+    $ts = strtotime("-$mundur day");
+    if (!in_array((int)date('N', $ts), $hariKerja, true)) continue;
+    $riwayat[] = [$ts, $hadir[date('Y-m-d', $ts)] ?? null];
 }
 
 $statusTeks = $presensiHariIni
@@ -196,7 +220,7 @@ $statusTeks = $presensiHariIni
 
             <section class="ad-sapa">
                 <h1>Halo, <?= e($pegawai['panggilan']) ?>!</h1>
-                <p>Berikut informasi booking salon hari ini.</p>
+                <p>Berikut informasi booking salon hari ini · <?= e($PG['nama_salon']) ?>.</p>
             </section>
 
 
@@ -302,6 +326,9 @@ $statusTeks = $presensiHariIni
                             </tr>
                         </thead>
                         <tbody>
+                            <?php if (!$booking): ?>
+                                <tr><td colspan="6" style="text-align:center;padding:26px 0;color:#7b6a5d">Belum ada booking untuk hari ini.</td></tr>
+                            <?php endif; ?>
                             <?php foreach ($booking as $b): ?>
                                 <tr>
                                     <td class="kode"><?= e($b[0]) ?></td>
@@ -473,22 +500,33 @@ $statusTeks = $presensiHariIni
             return;
         }
 
-        /* demo: nanti kirim berkas ke server (FormData + fetch) dan simpan ke ../uploads/presensi/
-           server mencatat status 'masuk' + waktu_dicatat di tabel kehadiran */
-        const sekarang = new Date();
-        const jam = dua(sekarang.getHours()) + ":" + dua(sekarang.getMinutes());
-
-        sudahPresensi = true;
-        perbaruiPengingat();
-
-        $("pilPresensi").textContent = "Aktif";
-        $("pilPresensi").className = "ad-pil ok";
-        $("teksStatus").textContent = "Aktif · terkirim " + jam;
-
         btnKirim.disabled = true;
-        btnGanti.hidden = true;
-        tampilPesan("Presensi terkirim pukul " + jam + ". Status Anda sekarang Aktif.", "benar");
 
+        const f = new FormData();
+        f.append("foto", berkas);
+
+        fetch("kirim_presensi.php", { method: "POST", body: f, credentials: "same-origin" })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) {
+                    btnKirim.disabled = false;
+                    tampilPesan(j.pesan || "Presensi gagal dikirim.", "salah");
+                    return;
+                }
+                sudahPresensi = true;
+                perbaruiPengingat();
+
+                $("pilPresensi").textContent = "Aktif";
+                $("pilPresensi").className = "ad-pil ok";
+                $("teksStatus").textContent = "Aktif · terkirim " + j.jam;
+
+                btnGanti.hidden = true;
+                tampilPesan("Presensi terkirim pukul " + j.jam + ". Status Anda sekarang Aktif.", "benar");
+            })
+            .catch(function () {
+                btnKirim.disabled = false;
+                tampilPesan("Tidak dapat terhubung ke server.", "salah");
+            });
     });
 
 })();

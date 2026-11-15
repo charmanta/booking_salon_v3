@@ -1,8 +1,8 @@
 <?php
 header('Content-Type: application/json');
 
-$apiKey = getenv('GROQ_API_KEY');;
-$model  = 'openai/gpt-oss-20b';
+$apiKey = getenv('GROQ_API_KEY');
+$model = 'openai/gpt-oss-20b';
 
 $input   = json_decode(file_get_contents('php://input'), true);
 $message = trim($input['message'] ?? '');

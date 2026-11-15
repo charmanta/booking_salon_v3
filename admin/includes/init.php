@@ -46,3 +46,4 @@ $menu_admin = [
     'profil.php'    => ['judul' => 'Profil',     'ikon' => 'user'],
 ];
 
+require_once __DIR__ . '/../../koneksi.php';

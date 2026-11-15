@@ -1,23 +1,45 @@
 <?php
 session_start();
+require_once __DIR__ . '/koneksi.php'; // koneksi database ($pdo)
 
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nama     = trim($_POST['nama'] ?? '');
     $hp       = trim($_POST['hp'] ?? '');
-    $username = trim($_POST['username'] ?? '');
+    $email    = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
     $konfirm  = $_POST['konfirmasi'] ?? '';
 
-    if ($nama === '' || $hp === '' || $username === '' || $password === '') {
+    if ($nama === '' || $hp === '' || $email === '' || $password === '') {
         $error = 'Semua kolom wajib diisi.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Format email tidak valid.';
+    } elseif (strlen($password) < 6) {
+        $error = 'Password minimal 6 karakter.';
     } elseif ($password !== $konfirm) {
         $error = 'Konfirmasi password tidak sama.';
     } else {
-        // TODO: simpan ke database (gunakan password_hash)
-        header('Location: login.php?registered=1');
-        exit;
+        // cek email belum dipakai
+        $cek = $pdo->prepare("SELECT 1 FROM user WHERE email = ?");
+        $cek->execute([$email]);
+
+        if ($cek->fetch()) {
+            $error = 'Email sudah terdaftar.';
+        } else {
+            try {
+                // password polos untuk tahap belajar; nanti ganti password_hash()
+                $pdo->prepare(
+                    "INSERT INTO user (nama, email, password, no_hp, role)
+                     VALUES (?, ?, ?, ?, 'customer')"
+                )->execute([$nama, $email, $password, $hp]);
+
+                header('Location: login.php?registered=1');
+                exit;
+            } catch (PDOException $ex) {
+                $error = 'Pendaftaran gagal, coba lagi.';
+            }
+        }
     }
 }
 ?>
@@ -70,12 +92,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input type="tel" id="hp" name="hp" placeholder="Masukkan nomor HP" value="<?= htmlspecialchars($_POST['hp'] ?? '') ?>" required>
             </div>
             <div class="field">
-                <label for="username">Username</label>
-                <input type="text" id="username" name="username" placeholder="Buat username" value="<?= htmlspecialchars($_POST['username'] ?? '') ?>" required>
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" placeholder="Email untuk masuk" value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" required>
             </div>
             <div class="field">
                 <label for="password">Password</label>
-                <input type="password" id="password" name="password" placeholder="Buat password" required>
+                <input type="password" id="password" name="password" placeholder="Buat password (min. 6 karakter)" required>
             </div>
             <div class="field">
                 <label for="konfirmasi">Konfirmasi Password</label>
@@ -91,6 +113,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </section>
 
 </main>
+
+<script>
+document.querySelectorAll('input[type="password"]').forEach(function (input) {
+  var wrap = document.createElement('div');
+  wrap.style.position = 'relative';
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  input.style.paddingRight = '48px';
+
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', 'Tampilkan password');
+  btn.style.cssText =
+    'position:absolute;right:14px;top:50%;transform:translateY(-50%);' +
+    'background:none;border:0;padding:0;cursor:pointer;color:#8a6a5a;display:flex;align-items:center;';
+
+  var eye = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var eyeOff = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
+
+  btn.innerHTML = eye;
+  btn.addEventListener('click', function () {
+    var hidden = input.type === 'password';
+    input.type = hidden ? 'text' : 'password';
+    btn.innerHTML = hidden ? eyeOff : eye;
+  });
+  wrap.appendChild(btn);
+});
+</script>
 
 </body>
 </html>

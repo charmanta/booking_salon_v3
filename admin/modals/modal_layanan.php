@@ -3,7 +3,9 @@
    RESERVIN — MODAL LAYANAN (admin/modals/modal_layanan.php)
    Pop-up formulir tambah dan edit data layanan salon.
    Untuk layanan pewarnaan (nama mengandung "color"/"warna") akan muncul
-   panel "Kelola Warna" di bagian bawah formulir.
+   panel "Kelola Warna", dan untuk layanan potong rambut (nama mengandung
+   "potong"/"model"/"gaya") akan muncul panel "Kelola Model" di bagian
+   bawah formulir.
    ===================================================================== */
 ?>
 <!-- ===== MODAL TAMBAH / EDIT LAYANAN ===== -->
@@ -60,6 +62,31 @@
             </div>
 
             <p class="ad-warna-catatan">Warna yang dinonaktifkan tidak akan muncul di halaman booking customer. Perubahan tersimpan saat kamu menekan Simpan.</p>
+        </div>
+
+        <!-- ===== KELOLA MODEL (hanya untuk layanan potong rambut) ===== -->
+        <div class="ad-warna" id="panelModel">
+            <div class="ad-warna-head">
+                <h3>Kelola Model</h3>
+                <p>Model potongan yang bisa dipilih customer saat booking layanan ini.</p>
+            </div>
+
+            <div class="ad-warna-list" id="listModel"></div>
+
+            <div class="ad-model-tambah">
+                <div class="ad-field">
+                    <label for="modelNama">Tambah model baru</label>
+                    <input type="text" id="modelNama" maxlength="40" placeholder="Contoh: Layer Panjang">
+                </div>
+                <div class="ad-field">
+                    <label for="modelFile">Gambar contoh (JPG / PNG, maks. 2 MB)</label>
+                    <input type="file" id="modelFile" accept="image/*">
+                </div>
+                <img class="ad-model-pratinjau" id="modelPratinjau" alt="Pratinjau gambar model">
+                <button type="button" class="ad-btn kedua" id="btnTambahModel">+ Tambah</button>
+            </div>
+
+            <p class="ad-warna-catatan">Model yang dinonaktifkan tidak akan muncul di halaman booking customer. Perubahan tersimpan saat kamu menekan Simpan.</p>
         </div>
 
         <div class="ad-modal-aksi">

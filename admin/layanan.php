@@ -3,7 +3,8 @@
    RESERVIN — LAYANAN SALON ADMIN (admin/layanan.php)
    Halaman daftar dan manajemen layanan (Creambath, Hair Spa, dll.)
    Termasuk fitur modal Tambah Layanan, Edit, dan Hapus, serta
-   pengelolaan warna rambut untuk layanan pewarnaan (Kelola Warna).
+   pengelolaan warna rambut untuk layanan pewarnaan (Kelola Warna) dan
+   pengelolaan model potongan untuk layanan Potong Rambut (Kelola Model).
    ===================================================================== */
 
 $page_title   = 'Layanan Salon';
@@ -29,6 +30,16 @@ $warna = [
     ['nama' => 'Copper',     'hex' => '#c8753d', 'tersedia' => false],
     ['nama' => 'Burgundy',   'hex' => '#6d1a36', 'tersedia' => true],
     ['nama' => 'Ash Blonde', 'hex' => '#c9b79c', 'tersedia' => true],
+];
+
+/* ===== DATA CONTOH MODEL POTONGAN (Nantinya diganti dari database) ===== */
+/* nama, gambar (lokasi file relatif dari folder admin/), tersedia (true = tampil di booking customer) */
+$model = [
+    ['nama' => 'Straight Blowout',    'gambar' => '../assets/images/model_1.jpg', 'tersedia' => true],
+    ['nama' => 'Soft Blowout',        'gambar' => '../assets/images/model_2.jpg', 'tersedia' => true],
+    ['nama' => 'Wavy Blowout',        'gambar' => '../assets/images/model_3.jpg', 'tersedia' => true],
+    ['nama' => 'Blowout with Layers', 'gambar' => '../assets/images/model_4.jpg', 'tersedia' => true],
+    ['nama' => '90s Blowout',         'gambar' => '../assets/images/model_5.jpg', 'tersedia' => false],
 ];
 
 // Muat kerangka header admin
@@ -99,7 +110,7 @@ require_once __DIR__ . '/includes/header.php';
 <?php require __DIR__ . '/modals/modal_layanan.php'; ?>
 
 <?php
-// Style panel Kelola Warna + script khusus halaman layanan (modal buka, tutup, simpan, hapus, kelola warna)
+// Style panel Kelola Warna / Kelola Model + script khusus halaman layanan (modal buka, tutup, simpan, hapus, kelola warna, kelola model)
 $extra_js = '
 <style>
 /* ===== PANEL KELOLA WARNA (di dalam modal layanan) ===== */
@@ -263,6 +274,49 @@ $extra_js = '
     font-size: 12.5px;
     color: var(--muted);
 }
+/* ===== KELOLA MODEL (memakai gaya baris yang sama dengan Kelola Warna) ===== */
+.ad-model-th {
+    width: 44px;
+    height: 56px;
+    flex: none;
+    object-fit: cover;
+    object-position: top;
+    border-radius: 6px;
+    background: #f1e8dc;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+}
+.ad-warna-row.off .ad-model-th { opacity: .55; }
+.ad-model-tambah {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+    padding: 14px;
+    background: #faf6f0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.ad-model-tambah .ad-field { margin: 0; }
+.ad-model-tambah .ad-field:first-child { grid-column: 1 / -1; }
+.ad-model-tambah input[type="file"] {
+    width: 100%;
+    padding: 10px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 13.5px;
+}
+.ad-model-tambah .ad-btn { height: 46px; }
+.ad-model-pratinjau {
+    display: none;
+    width: 46px;
+    height: 58px;
+    object-fit: cover;
+    object-position: top;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+}
 @media (max-width: 520px) {
     .ad-warna-tambah { grid-template-columns: 1fr 1fr; }
     .ad-warna-tambah .ad-field:first-child { grid-column: 1 / -1; }
@@ -276,6 +330,19 @@ $extra_js = '
     const WARNA_AWAL = ' . json_encode($warna, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';
     let warnaTersimpan = salin(WARNA_AWAL);
     let warnaKerja     = salin(WARNA_AWAL);
+
+    /* ===== DATA MODEL POTONGAN: salinan tersimpan + salinan yang sedang diedit ===== */
+    const MODEL_AWAL = ' . json_encode($model, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';
+    const MAX_GAMBAR = 2 * 1024 * 1024; // 2 MB
+    let modelTersimpan = salin(MODEL_AWAL);
+    let modelKerja     = salin(MODEL_AWAL);
+    let fileModel      = null; // file gambar yang baru dipilih (untuk diunggah saat Simpan)
+
+    const panelModel = document.getElementById("panelModel");
+    const listModel  = document.getElementById("listModel");
+    const modelNama  = document.getElementById("modelNama");
+    const modelFile  = document.getElementById("modelFile");
+    const modelThumb = document.getElementById("modelPratinjau");
 
     const panelWarna = document.getElementById("panelWarna");
     const listWarna  = document.getElementById("listWarna");
@@ -301,8 +368,14 @@ $extra_js = '
         return /color|warna/i.test(nama);
     }
 
+    /* Panel Kelola Model hanya untuk layanan potong rambut */
+    function layananPotong(nama) {
+        return /potong|model|gaya/i.test(nama);
+    }
+
     function aturPanel() {
         panelWarna.classList.toggle("show", layananPewarnaan(inputNama.value));
+        panelModel.classList.toggle("show", layananPotong(inputNama.value));
     }
 
     function renderWarna() {
@@ -375,6 +448,126 @@ $extra_js = '
         renderWarna();
     }
 
+    /* ===== KELOLA MODEL POTONGAN ===== */
+    function renderModel() {
+        listModel.innerHTML = "";
+
+        if (modelKerja.length === 0) {
+            listModel.appendChild(el("div", "ad-warna-kosong", "Belum ada model. Tambahkan model pertama di bawah."));
+            return;
+        }
+
+        modelKerja.forEach(function (m, i) {
+            const row = el("div", "ad-warna-row" + (m.tersedia ? "" : " off"));
+
+            const img = document.createElement("img");
+            img.className = "ad-model-th";
+            img.src = m.gambar;
+            img.alt = m.nama;
+            row.appendChild(img);
+
+            row.appendChild(el("span", "ad-warna-nama", m.nama));
+            row.appendChild(el("span", "ad-warna-st", m.tersedia ? "Tersedia" : "Nonaktif"));
+
+            const tg = el("label", "ad-switch");
+            tg.title = m.tersedia ? "Nonaktifkan model" : "Aktifkan model";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.checked = m.tersedia;
+            cb.setAttribute("aria-label", "Model " + m.nama + " tersedia");
+            cb.onchange = function () {
+                m.tersedia = cb.checked;
+                renderModel();
+            };
+            tg.appendChild(cb);
+            tg.appendChild(el("span", "sl"));
+            row.appendChild(tg);
+
+            const del = el("button", "ad-warna-hapus");
+            del.type = "button";
+            del.setAttribute("aria-label", "Hapus model " + m.nama);
+            del.innerHTML = IKON_HAPUS;
+            del.onclick = function () {
+                if (confirm("Hapus model " + m.nama + "?")) {
+                    modelKerja.splice(i, 1);
+                    renderModel();
+                }
+            };
+            row.appendChild(del);
+
+            listModel.appendChild(row);
+        });
+    }
+
+    function resetFormModel() {
+        modelNama.value = "";
+        modelFile.value = "";
+        fileModel = null;
+        modelThumb.style.display = "none";
+        modelThumb.removeAttribute("src");
+    }
+
+    function tambahModel() {
+        const nama = modelNama.value.trim();
+
+        if (nama === "") {
+            alert("Nama model belum diisi.");
+            modelNama.focus();
+            return;
+        }
+
+        const ganda = modelKerja.some(function (m) {
+            return m.nama.toLowerCase() === nama.toLowerCase();
+        });
+        if (ganda) {
+            alert("Model " + nama + " sudah ada di daftar.");
+            return;
+        }
+
+        if (!fileModel) {
+            alert("Pilih gambar contoh untuk model " + nama + ".");
+            return;
+        }
+
+        // TODO: unggah fileModel ke server (folder assets/images/) saat Simpan, lalu simpan nama file-nya ke database
+        modelKerja.push({
+            nama: nama,
+            gambar: URL.createObjectURL(fileModel),
+            tersedia: true,
+            file: fileModel
+        });
+        resetFormModel();
+        renderModel();
+    }
+
+    modelFile.addEventListener("change", function () {
+        const f = modelFile.files[0];
+        if (!f) { fileModel = null; modelThumb.style.display = "none"; return; }
+
+        if (!f.type.startsWith("image/")) {
+            alert("File harus berupa gambar (JPG atau PNG).");
+            resetFormModel();
+            return;
+        }
+        if (f.size > MAX_GAMBAR) {
+            alert("Ukuran gambar maksimal 2 MB.");
+            resetFormModel();
+            return;
+        }
+
+        fileModel = f;
+        modelThumb.src = URL.createObjectURL(f);
+        modelThumb.style.display = "block";
+    });
+
+    document.getElementById("btnTambahModel").addEventListener("click", tambahModel);
+    modelNama.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            tambahModel();
+        }
+    });
+
     document.getElementById("btnTambahWarna").addEventListener("click", tambahWarna);
     warnaNama.addEventListener("keydown", function (e) {
         if (e.key === "Enter") {
@@ -395,8 +588,11 @@ $extra_js = '
         // Mulai dari data warna yang sudah tersimpan (perubahan yang dibatalkan dibuang)
         warnaKerja = salin(warnaTersimpan);
         warnaNama.value = "";
+        modelKerja = salin(modelTersimpan);
+        resetFormModel();
         aturPanel();
         renderWarna();
+        renderModel();
 
         modal.classList.add("show");
         inputNama.focus();
@@ -430,10 +626,13 @@ $extra_js = '
             return;
         }
 
-        // TODO: kirim data layanan + daftar warna (warnaKerja) ke server / database
+        // TODO: kirim data layanan + daftar warna (warnaKerja) / daftar model (modelKerja) ke server / database
         if (panelWarna.classList.contains("show")) {
             warnaTersimpan = salin(warnaKerja);
             alert("Data layanan dan warna berhasil disimpan.");
+        } else if (panelModel.classList.contains("show")) {
+            modelTersimpan = salin(modelKerja);
+            alert("Data layanan dan model potongan berhasil disimpan.");
         } else {
             alert("Data layanan berhasil disimpan.");
         }
