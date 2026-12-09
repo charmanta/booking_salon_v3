@@ -1,63 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/koneksi.php'; // koneksi database ($pdo)
-
-$error = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $login    = trim($_POST['email'] ?? '');   // bisa email (admin/customer) atau username (pegawai)
-    $password = $_POST['password'] ?? '';
-
-    if ($login === '' || $password === '') {
-        $error = 'Email/username dan password wajib diisi.';
-    } else {
-        // 1. admin / customer -> tabel user (pakai email)
-        $q = $pdo->prepare("SELECT * FROM user WHERE email = ?");
-        $q->execute([$login]);
-        $user = $q->fetch();
-
-        // password polos untuk tahap belajar; nanti ganti password_verify()
-        if ($user && $user['password'] === $password) {
-            $peran = $user['role'] === 'customer' ? 'pelanggan' : $user['role'];
-
-            $_SESSION['user'] = [
-                'id'    => (int)$user['id_user'],
-                'nama'  => $user['nama'],
-                'peran' => $peran,
-            ];
-
-            if ($peran === 'admin') {
-                $s = $pdo->prepare("SELECT id_salon FROM salon WHERE id_user = ?");
-                $s->execute([$user['id_user']]);
-                $_SESSION['id_salon'] = (int)$s->fetchColumn();
-                header('Location: admin/dashboard.php');
-            } else {
-                header('Location: customer/dashboard.php');
-            }
-            exit;
-        }
-
-        // 2. pegawai -> tabel pegawai (pakai username)
-        $q = $pdo->prepare("SELECT * FROM pegawai WHERE username = ?");
-        $q->execute([$login]);
-        $pg = $q->fetch();
-
-        if ($pg && $pg['password'] !== null && $pg['password'] === $password) {
-            $_SESSION['user'] = [
-                'id'    => (int)$pg['id_pegawai'],
-                'nama'  => $pg['nama_pegawai'],
-                'peran' => 'pegawai',
-            ];
-            $_SESSION['id_salon']   = (int)$pg['id_salon'];
-            $_SESSION['id_pegawai'] = (int)$pg['id_pegawai'];
-
-            header('Location: Pegawai/dashboard.php');
-            exit;
-        }
-
-        $error = 'Email/username atau password salah.';
-    }
-}
+/* login.php: formulir saja. Proses masuk dilakukan REST API: POST /api/login (api/index.php) */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -77,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- ===== PANEL KIRI ===== -->
     <section class="split-left" style="--panel-img:url('assets/images/alat_salon.jpg')">
         <a class="panel-brand" href="index.php" aria-label="Reservin">
-            <span class="name">RESERVIN</span>
+            <span class="name">RESERVINB</span>
             <span class="sub">Salon Booking</span>
         </a>
 
@@ -94,21 +36,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <h1>Masuk</h1>
         <p class="lead">Masuk ke akun Reservin kamu.</p>
 
-        <form method="post" action="login.php">
-            <?php if ($error): ?>
-                <div class="alert-error"><?= htmlspecialchars($error) ?></div>
+        <form id="formLogin" novalidate>
+            <div class="alert-error" id="pesan" style="display:none"></div>
+            <?php if (!empty($_GET['registered'])): ?>
+                <div class="alert-error" style="background:#eaf3e8;color:#2f5d2a;border-color:#b9d6b3">Registrasi berhasil. Silakan login.</div>
             <?php endif; ?>
 
             <div class="field">
-                <label>Email / Username</label>
-<input type="text" name="email" placeholder="Email atau username" required>
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" placeholder="Masukkan email" autocomplete="email" required>
             </div>
             <div class="field">
                 <label for="password">Password</label>
                 <input type="password" id="password" name="password" placeholder="Masukkan password" required>
             </div>
 
-            <button type="submit" class="btn-block">Login</button>
+            <button type="submit" class="btn-block" id="btnLogin">Login</button>
         </form>
 
         <div class="form-links">
@@ -119,6 +62,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </section>
 
 </main>
+
+<script>
+window.addEventListener("error", function (e) {
+    const p = document.getElementById("pesan");
+    if (p) { p.textContent = "Error JavaScript: " + e.message; p.style.display = "block"; }
+});
+/* REST: POST /api/login -> server membuat sesi sesuai peran, lalu kita diarahkan ke dashboard */
+document.getElementById("formLogin").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const pesan = document.getElementById("pesan"), btn = document.getElementById("btnLogin");
+    function salah(t) { pesan.textContent = t; pesan.style.display = "block"; btn.disabled = false; }
+    pesan.style.display = "none";
+    const email = document.getElementById("email").value.trim(), password = document.getElementById("password").value;
+    if (email === "" || password === "") { salah("Email dan password wajib diisi."); return; }
+    btn.disabled = true;
+    fetch("api/index.php/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email, password: password }), credentials: "same-origin"
+    })
+        .then(function (r) {
+            return r.text().then(function (teks) {
+                let j = null;
+                try { j = JSON.parse(teks); } catch (x) {}
+                if (!j) { salah("Server membalas HTTP " + r.status + " (bukan JSON). Pastikan folder api/ dan file api/index.php terbaru sudah terpasang. Awal balasan: " + teks.replace(/<[^>]*>/g, " ").trim().slice(0, 120)); return; }
+                if (!j.ok) { salah(j.pesan || "Gagal (HTTP " + r.status + ")."); return; }
+                window.location.href = j.redirect;
+            });
+        })
+        .catch(function (err) { salah("Tidak dapat terhubung ke server: " + err.message); });
+});
+</script>
 
 <script>
 document.querySelectorAll('input[type="password"]').forEach(function (input) {

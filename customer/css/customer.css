@@ -14,6 +14,20 @@
 /* =====================================================
    1. ROOT VARIABLES & LAYOUT DASAR CUSTOMER
    ===================================================== */
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-x: clip; /* clip = memotong tanpa jadi area geser, jadi tidak bisa "tergeser" */
+}
+
+img, video, iframe {
+    max-width: 100%;
+}
+
 :root {
     --cm-side: 250px;
     --cm-a: #3b2a22;
@@ -318,18 +332,27 @@
 
     /* Beri ruang atas pada header agar tidak terhalang tombol burger */
     .site-header--customer {
-        padding-top: 72px;
+        padding: 72px 20px 20px;
         grid-template-columns: 1fr;
         justify-items: center;
     }
 
+    /* PENTING: di HP semua ditumpuk 1 kolom (di desktop brand=kolom 2, header-right=kolom 3,
+       itu yang bikin header melebar dan halaman bisa digeser) */
     .site-header--customer .brand {
-        order: 1;
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: center;
+        max-width: 100%;
     }
 
     .site-header--customer .header-right {
-        order: 2;
+        grid-column: 1;
+        grid-row: 2;
         justify-self: center;
+        max-width: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
     }
 
     /* Tampilkan tombol burger HANYA di mobile */
@@ -425,6 +448,7 @@
     background-repeat: no-repeat;
     color: #fffaf3;
     overflow: hidden;
+    overflow: clip; /* tidak bisa tergeser, jadi huruf kiri tidak terpotong */
 }
 
 .customer-hero .hero-content {
@@ -1743,14 +1767,16 @@ body.p-riwayat .content {
 }
 
 @media (max-width: 900px) {
+    /* Beranda */
     .customer-hero {
-        grid-template-columns: 1fr;
-    }
-    .customer-hero img {
-        height: 330px;
+        min-height: 420px;
+        padding: 56px 6%;
     }
     .customer-hero h1 {
-        font-size: 52px;
+        font-size: clamp(30px, 9vw, 42px);
+    }
+    .customer-hero p {
+        font-size: 16px;
     }
     .quick-grid {
         grid-template-columns: 1fr;
@@ -1758,21 +1784,110 @@ body.p-riwayat .content {
     .quick-grid a {
         border-right: 0;
         border-bottom: 1px solid var(--line);
+        padding: 32px 6%;
+        min-height: 0;
+    }
+    .quick-grid h2 {
+        font-size: 32px;
+        margin: 22px 0 8px;
+    }
+    .quick-grid p {
+        min-height: 0;
+    }
+    .customer-gallery {
+        padding: 48px 6%;
+    }
+    .customer-gallery .section-head {
+        flex-wrap: wrap;
+        gap: 14px;
+    }
+    .customer-gallery h2 {
+        font-size: clamp(30px, 9vw, 40px);
+    }
+    .customer-gallery .horizontal-track img {
+        min-width: 82%;
+        width: 82%;
+        height: 280px;
+    }
+
+    /* Pilih salon */
+    .select-page {
+        padding: 56px 6% 80px;
+    }
+    .select-heading {
+        margin: 0 0 20px;
+    }
+    .select-heading h1 {
+        font-size: clamp(34px, 10vw, 44px);
+    }
+    .select-actions {
+        margin: 0 0 14px;
+    }
+    .salon-carousel {
+        padding: 4px 0 24px;
     }
     .salon-card-new {
         min-width: 82vw;
         max-width: 82vw;
     }
-    .customer-gallery .horizontal-track img {
-        min-width: 82%;
-        width: 82%;
+    .salon-card-body {
+        padding: 22px;
+    }
+    .salon-card-body h2 {
+        font-size: 30px;
+    }
+
+    /* Booking */
+    .p-booking .content {
+        padding: 0 14px 70px;
+    }
+    .p-booking .content > h1 {
+        padding: 40px 0 28px;
     }
     .p-booking .card {
-        padding: 26px 20px;
+        padding: 26px 18px;
+    }
+    .salon,
+    .person,
+    .option,
+    .pay-box,
+    .upload-box {
+        padding: 16px;
+    }
+    .person .cb {
+        margin: 2px 0;
+    }
+    .jm-box {
+        padding: 22px 18px;
+    }
+    .jm-box h3 {
+        font-size: 26px;
+    }
+
+    /* Riwayat */
+    body.p-riwayat .content {
+        padding: 36px 16px 72px;
+    }
+    .rv-top {
+        flex-wrap: wrap;
+    }
+    .rv-badges {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: flex-start;
     }
 }
 
 @media (max-width: 560px) {
+    .date-grid {
+        grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+    }
+    .time-grid {
+        grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+    }
+    .chatbot-box {
+        height: 80vh;
+    }
     .times {
         grid-template-columns: repeat(3, 1fr);
     }

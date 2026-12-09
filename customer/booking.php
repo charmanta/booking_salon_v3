@@ -1,12 +1,12 @@
 <?php
 /* =====================================================================
    RESERVIN — FORM RESERVASI / BOOKING (customer/booking.php)
-   Data salon, layanan, pegawai, warna, model diambil dari database.
-   Konfirmasi reservasi dikirim ke simpan_booking.php.
+   Data salon, layanan, pegawai, warna, model, kuota diambil lewat REST API:
+   GET /api/booking/{id_salon}. Konfirmasi reservasi dikirim ke
+   POST /api/reservasi.
    Dibuka lewat: booking.php?id_salon=1
    ===================================================================== */
 require_once __DIR__ . '/includes/init.php';
-require_once __DIR__ . '/../koneksi.php';   // supaya $pdo tersedia
 
 $page_title   = 'Reservasi';
 $current_page = 'booking.php';
@@ -14,89 +14,9 @@ $body_class   = 'p-booking';
 
 // ---- salon dari link: booking.php?id_salon=1 ----
 $idSalon = (int)($_GET['id_salon'] ?? 0);
-
-$q = $pdo->prepare("SELECT * FROM salon WHERE id_salon = ?");
-$q->execute([$idSalon]);
-$dataSalon = $q->fetch();
-
-if (!$dataSalon) {                       // id tidak valid -> balik ke pilihan salon
+if ($idSalon <= 0) {                     // tanpa id -> balik ke pilihan salon
     header('Location: pilih_salon.php');
     exit;
-}
-
-$salon = $dataSalon['nama_salon'];       // nama salon, dipakai di bagian bawah halaman
-
-// ---- jam buka/tutup dari kolom jam_operasional (contoh: "09.00 - 20.00") ----
-$jamBuka  = 9;
-$jamTutup = 20;
-if (preg_match('/(\d{1,2})[.:]\d{2}\s*[-–]\s*(\d{1,2})[.:]\d{2}/u',
-               $dataSalon['jam_operasional'] ?? '', $m)) {
-    $jamBuka  = (int)$m[1];
-    $jamTutup = (int)$m[2];
-}
-
-// ---- fasilitas salon ----
-$q = $pdo->prepare("SELECT nama_fasilitas FROM fasilitas WHERE id_salon = ? ORDER BY id_fasilitas");
-$q->execute([$idSalon]);
-$fasilitas = $q->fetchAll(PDO::FETCH_COLUMN);
-
-// ---- layanan salon ----
-$q = $pdo->prepare("SELECT * FROM layanan WHERE id_salon = ? ORDER BY id_layanan");
-$q->execute([$idSalon]);
-
-$layanan   = [];
-$idLayanan = [];                         // nama layanan -> id_layanan
-foreach ($q->fetchAll() as $r) {
-    $layanan[] = [
-        'nama'   => $r['nama_layanan'],
-        'harga'  => (int)$r['harga'],
-        'durasi' => (int)($r['durasi_menit'] ?? 60),   // 60 menit kalau kolom belum ada
-    ];
-    $idLayanan[$r['nama_layanan']] = (int)$r['id_layanan'];
-}
-
-// Nama layanan yang memunculkan panel warna dan panel model
-$layanan_warna = 'Hair Color';
-$layanan_model = 'Potong Rambut';
-
-// ---- model potongan milik layanan "Potong Rambut" salon ini ----
-$model_rambut = [];
-if (isset($idLayanan[$layanan_model])) {
-    $q = $pdo->prepare("SELECT nama_model, gambar FROM model_rambut
-                        WHERE id_layanan = ? AND tersedia = 1 ORDER BY id_model");
-    $q->execute([$idLayanan[$layanan_model]]);
-    foreach ($q->fetchAll() as $r) {
-        $model_rambut[] = [
-            'nama'   => $r['nama_model'],
-            'gambar' => $r['gambar'] ? '../' . $r['gambar'] : '',
-        ];
-    }
-}
-
-// ---- warna rambut milik layanan "Hair Color" salon (hanya yang tersedia) ----
-$warna_rambut = [];
-if (isset($idLayanan[$layanan_warna])) {
-    $q = $pdo->prepare("SELECT nama_warna, kode_hex FROM warna_rambut
-                        WHERE id_layanan = ? AND tersedia = 1 ORDER BY id_warna");
-    $q->execute([$idLayanan[$layanan_warna]]);
-    foreach ($q->fetchAll() as $r) {
-        $warna_rambut[] = ['nama' => $r['nama_warna'], 'hex' => $r['kode_hex']];
-    }
-}
-
-// Pilihan jenis pewarnaan
-$jenis_warna = ['Full Color', 'Balayage', 'Highlight'];
-
-// ---- pegawai salon ini ----
-$q = $pdo->prepare("SELECT id_pegawai, nama_pegawai, specialist FROM pegawai WHERE id_salon = ? ORDER BY id_pegawai");
-$q->execute([$idSalon]);
-
-$pegawai   = [];
-$pegawaiId = [];                         // teks di dropdown -> id_pegawai
-foreach ($q->fetchAll() as $r) {
-    $label = $r['nama_pegawai'] . (!empty($r['specialist']) ? ' - ' . $r['specialist'] : '');
-    $pegawai[]         = $label;
-    $pegawaiId[$label] = (int)$r['id_pegawai'];
 }
 
 // Style panel warna + script interaktivitas form multi-orang, kalkulasi harga, dan popup jadwal
@@ -263,19 +183,33 @@ $extra_js = '
 .model-item.active .model-nama::before { content: "✓ "; }
 </style>
 <script>
-const SALON         = ' . json_encode($salon) . ';
 const ID_SALON      = ' . (int)$idSalon . ';
-const ID_LAYANAN    = ' . json_encode($idLayanan) . ';
-const ID_PEGAWAI    = ' . json_encode($pegawaiId) . ';
-const LAYANAN       = ' . json_encode($layanan) . ';
-const LAYANAN_WARNA = ' . json_encode($layanan_warna) . ';
-const LAYANAN_MODEL = ' . json_encode($layanan_model) . ';
-const MODEL         = ' . json_encode($model_rambut) . ';
-const WARNA         = ' . json_encode($warna_rambut) . ';
-const JENIS_WARNA   = ' . json_encode($jenis_warna) . ';
-const PEGAWAI       = ' . json_encode($pegawai) . ';
 const MAX_UKURAN    = 2 * 1024 * 1024; // 2 MB
-const JAM_BUKA      = ' . (int)$jamBuka . ', JAM_TUTUP = ' . (int)$jamTutup . ';
+
+/* diisi dari GET /api/booking/{id_salon} oleh muatData() */
+let SALON         = "";
+let ID_LAYANAN    = {};
+let ID_PEGAWAI    = {};
+let BIAYA_PEG     = {};
+let OWNER_PEG     = {};
+let LAYANAN       = [];
+let LAYANAN_WARNA = "Hair Color";
+let LAYANAN_MODEL = "Potong Rambut";
+let MODEL         = [];
+let WARNA         = [];
+let JENIS_WARNA   = ["Full Color", "Balayage", "Highlight"];
+let PEGAWAI       = [];
+let MAKS_ORANG    = 7;                // satu pegawai maksimal 7 orang per hari
+let KUOTA         = {};
+let TUTUP         = {};
+let SIBUK         = {};               // jam yang sudah dipesan / ditahan customer lain: {idPegawai: {tanggal: [[mulai, selesai, jenis]]}}
+let JAM_BUKA      = 9, JAM_TUTUP = 20;
+const ISTIRAHAT_MULAI = 12, ISTIRAHAT_SELESAI = 13;   // jam istirahat pegawai 12.00 - 13.00
+
+/* true bila layanan yang mulai di menit "mulai" selama "dur" menit menyentuh jam istirahat */
+function kenaIstirahat(mulai, dur) {
+    return mulai < ISTIRAHAT_SELESAI * 60 && mulai + dur > ISTIRAHAT_MULAI * 60;
+}
 
 /* Data tiap orang: layanan, pilihan warna, pegawai, tanggal, jam */
 function orangBaru(nama, utama) {
@@ -290,6 +224,78 @@ let orang = [ orangBaru("Saya", true) ];
 let aktif = -1; // Indeks orang yang sedang diatur jadwalnya
 let tmp   = { tanggal: null, jam: "" };
 let sedangKirim = false;
+
+/* ===== Batas waktu pembayaran: mulai berjalan saat "Simpan Jadwal" pertama diklik ===== */
+const WAKTU_BAYAR_MENIT = 15;   // ubah angka ini untuk memperpanjang / memperpendek batas waktu
+let batasBayar = 0;             // waktu habis (ms); 0 = belum berjalan
+let pewaktuBayar = null;
+
+function adaJadwal() {
+    return orang.some(function (o) { return o.tanggal && o.jam; });
+}
+
+function kotakPewaktu() {
+    let k = document.getElementById("pewaktuBayar");
+    if (!k) {
+        k = document.createElement("div");
+        k.id = "pewaktuBayar";
+        k.style.cssText = "position:fixed;top:14px;right:14px;z-index:99998;background:#2b1e19;color:#fff;"
+            + "padding:12px 16px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px;line-height:1.4;max-width:260px;";
+        document.body.appendChild(k);
+    }
+    return k;
+}
+
+function lepasTahanan() {
+    try {
+        fetch(new URL("../api/index.php/tahanan", location.href), { method: "DELETE", credentials: "same-origin", keepalive: true });
+    } catch (e) { /* tahanan akan kedaluwarsa sendiri */ }
+}
+
+function hentikanPewaktu(lepas) {
+    batasBayar = 0;
+    if (pewaktuBayar) { clearInterval(pewaktuBayar); pewaktuBayar = null; }
+    const k = document.getElementById("pewaktuBayar");
+    if (k) k.remove();
+    if (lepas !== false) lepasTahanan();   // jam yang tadi ditahan dibuka lagi untuk customer lain
+}
+
+function detakPewaktu() {
+    if (!batasBayar) return;
+    if (!adaJadwal()) { hentikanPewaktu(); return; }   // semua jadwal sudah dihapus pengguna
+
+    const sisa = batasBayar - Date.now();
+    if (sisa <= 0) {
+        if (sedangKirim) return;                        // sedang mengirim: tunggu hasilnya
+        hentikanPewaktu();
+        orang.forEach(function (o) { o.tanggal = null; o.jam = ""; });
+        renderOrang();
+        renderRincian();
+        alert("Waktu pembayaran habis. Jadwal yang dipilih dilepas, silakan pilih ulang tanggal dan jam.");
+        return;
+    }
+    const m = Math.floor(sisa / 60000), d = Math.floor((sisa % 60000) / 1000);
+    const k = kotakPewaktu();
+    k.innerHTML = "";
+    const a = document.createElement("div");
+    a.textContent = "Selesaikan pembayaran dalam";
+    const b = document.createElement("b");
+    b.style.fontSize = "22px";
+    b.textContent = String(m).padStart(2, "0") + ":" + String(d).padStart(2, "0");
+    const c = document.createElement("div");
+    c.style.cssText = "font-size:12px;opacity:.8;margin-top:4px;";
+    c.textContent = "Unggah bukti transfer lalu klik Konfirmasi Reservasi. Jika habis, jadwal dilepas.";
+    k.appendChild(a); k.appendChild(b); k.appendChild(c);
+    if (sisa < 60000) b.style.color = "#ff9d8a";
+}
+
+/* sisaDetik berasal dari server (jam ditahan di database), jadi hitungan sama dengan batas yang sebenarnya */
+function mulaiPewaktu(sisaDetik) {
+    const sisa = (typeof sisaDetik === "number" && sisaDetik > 0) ? sisaDetik : WAKTU_BAYAR_MENIT * 60;
+    batasBayar = Date.now() + sisa * 1000;
+    detakPewaktu();
+    if (!pewaktuBayar) pewaktuBayar = setInterval(detakPewaktu, 1000);
+}
 
 function rupiah(n) {
     return "Rp" + Number(n).toLocaleString("id-ID");
@@ -307,13 +313,14 @@ function labelTanggal(d) {
     return d.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" });
 }
 
-function harga(namaLayanan) {
+function harga(namaLayanan, o) {
     const l = LAYANAN.find(function (x) { return x.nama === namaLayanan; });
-    return l ? l.harga : 0;
+    const tambah = o && o.pegawai && BIAYA_PEG[o.pegawai] ? BIAYA_PEG[o.pegawai] : 0;   // biaya tambahan bila memilih owner
+    return (l ? l.harga : 0) + tambah;
 }
 
 function subtotal(o) {
-    return o.layanan.reduce(function (t, n) { return t + harga(n); }, 0);
+    return o.layanan.reduce(function (t, n) { return t + harga(n, o); }, 0);
 }
 
 function totalSemua() {
@@ -555,7 +562,7 @@ function renderOrang() {
                 }
 
                 // Cek apakah perubahan durasi membuat jadwal bentrok
-                if (o.tanggal && (bentrok(i, o.tanggal.iso, o.jam) || menit(o.jam) + durasiTotal(o) > JAM_TUTUP * 60)) {
+                if (o.tanggal && (bentrok(i, o.tanggal.iso, o.jam) || menit(o.jam) + durasiTotal(o) > JAM_TUTUP * 60 || kenaIstirahat(menit(o.jam), durasiTotal(o)))) {
                     o.tanggal = null;
                     o.jam = "";
                     alert("Durasi layanan berubah dan jadwal sebelumnya tidak muat lagi. Silakan pilih ulang tanggal dan jam.");
@@ -595,7 +602,7 @@ function renderOrang() {
         card.appendChild(el("span", "p-sub", "Dilayani oleh"));
 
         const sel = document.createElement("select");
-        const op0 = el("option", "", "Pilih pegawai");
+        const op0 = el("option", "", "Pilih pegawai atau owner");
         op0.value = "";
         sel.appendChild(op0);
 
@@ -667,7 +674,7 @@ function renderRincian() {
             o.layanan.forEach(function (n) {
                 const r = el("div", "rc-row");
                 r.appendChild(el("span", "", n + " (± " + formatDurasi(durasiLayanan(n)) + ")"));
-                r.appendChild(el("span", "", rupiah(harga(n))));
+                r.appendChild(el("span", "", rupiah(harga(n, o))));
                 blok.appendChild(r);
             });
         }
@@ -735,7 +742,7 @@ function bukaJadwal(i) {
     }
 
     if (o.pegawai === "") {
-        alert("Pilih pegawai yang melayani " + namaTampil(o, i) + " terlebih dahulu.");
+        alert("Pilih pegawai atau owner yang melayani " + namaTampil(o, i) + " terlebih dahulu.");
         return;
     }
 
@@ -764,6 +771,14 @@ function tutupJadwal() {
     aktif = -1;
 }
 
+/* klik di luar kotak (area gelap) atau tekan Esc = tutup jendela jadwal. Jadwal baru tersimpan saat Simpan Jadwal ditekan */
+document.addEventListener("click", function (e) {
+    if (e.target && e.target.id === "jmOverlay" && aktif >= 0) tutupJadwal();
+});
+document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && aktif >= 0) tutupJadwal();
+});
+
 function buatTanggal() {
     const grid = document.getElementById("jmDates");
     if (!grid) return;
@@ -771,7 +786,7 @@ function buatTanggal() {
 
     const hariIni = new Date();
 
-    for (let n = 0; n < 14; n++) {
+    for (let n = 0; n < 30; n++) {
         const d = new Date();
         d.setDate(hariIni.getDate() + n);
 
@@ -781,6 +796,23 @@ function buatTanggal() {
         const c = el("div", "date", d.getDate() + " " + d.toLocaleDateString("id-ID", { month: "short" }));
 
         if (tmp.tanggal && tmp.tanggal.iso === iso) c.classList.add("active");
+
+        // Pegawai penuh (maks 7 orang/hari): booking di database + orang lain di form ini
+        const idPeg = ID_PEGAWAI[orang[aktif].pegawai];
+        let terisi = (KUOTA[idPeg] && KUOTA[idPeg][iso]) || 0;
+        orang.forEach(function (o, k) {
+            if (k !== aktif && o.pegawai === orang[aktif].pegawai && o.tanggal && o.tanggal.iso === iso) terisi++;
+        });
+        if (terisi >= MAKS_ORANG) {
+            c.classList.add("off");
+            c.style.opacity = ".35";
+            c.style.cursor = "not-allowed";
+            const sebab = (TUTUP[idPeg] && TUTUP[idPeg][iso]) || "";
+            const PESAN = { libur: "Pegawai libur pada hari ini", belum: "Jadwal pegawai bulan ini belum diatur. Silakan pilih tanggal lain", izin: "Pegawai sedang izin pada tanggal ini", sakit: "Pegawai sedang sakit pada tanggal ini", alpa: "Pegawai tidak masuk pada tanggal ini", owner: "Owner tidak melayani pada tanggal ini" };
+            c.title = PESAN[sebab] || "Pegawai sudah penuh pada tanggal ini";
+            grid.appendChild(c);
+            continue;
+        }
 
         c.onclick = function () {
             grid.querySelectorAll(".date").forEach(function (x) { x.classList.remove("active"); });
@@ -797,6 +829,37 @@ function buatTanggal() {
     }
 }
 
+/* hasilnya "booking" atau "tahan" bila pegawai itu sudah terpakai pada rentang waktu tersebut, selain itu null */
+function sibukDi(idPeg, iso, mulaiMenit, durMenit) {
+    const daftar = (SIBUK[idPeg] && SIBUK[idPeg][iso]) || [];
+    for (let i = 0; i < daftar.length; i++) {
+        if (mulaiMenit < daftar[i][1] && daftar[i][0] < mulaiMenit + (durMenit || 1)) return daftar[i][2];
+    }
+    return null;
+}
+
+
+/* catatan penjelas di bawah daftar jam: kenapa ada jam yang abu-abu */
+function teksDurasi(m) {
+    const j = Math.floor(m / 60), s = m % 60;
+    return (j ? j + " jam" : "") + (j && s ? " " : "") + (s ? s + " menit" : "");
+}
+function catatanJam(durasi, listIst, listTutup, jamTutupX) {
+    let t = "Durasi layanan Anda " + teksDurasi(durasi) + ". Jam 12.00 - 13.00 adalah istirahat pegawai, jadi layanan harus selesai sebelum 12.00 atau mulai dari 13.00.";
+    if (listIst.length) t += " Karena itu jam " + listIst.join(", ") + " tidak bisa dipilih (layanan akan terpotong istirahat).";
+    if (listTutup.length) t += " Jam " + listTutup.join(", ") + " tidak bisa dipilih karena layanan akan selesai setelah salon tutup (" + pad(jamTutupX) + ".00).";
+    return t;
+}
+function pasangCatatan(sesudah, durasi, listIst, listTutup, jamTutupX) {
+    const lama = document.getElementById("catatanJam");
+    if (lama) lama.remove();
+    const n = document.createElement("div");
+    n.id = "catatanJam";
+    n.textContent = catatanJam(durasi, listIst, listTutup, jamTutupX);
+    n.style.cssText = "margin-top:12px;padding:10px 12px;border-left:3px solid #c9a27e;background:#f3ece4;font-size:13px;line-height:1.5;color:#4a3b2e";
+    sesudah.insertAdjacentElement("afterend", n);
+}
+
 function buatJam() {
     const grid = document.getElementById("jmTimes");
     if (!grid) return;
@@ -811,6 +874,7 @@ function buatJam() {
     const menitSekarang = sekarang.getHours() * 60 + sekarang.getMinutes();
     const hariIni = isoTanggal(sekarang) === tmp.tanggal.iso;
 
+    const listIst = [], listTutupL = [];
     for (let h = JAM_BUKA; h <= JAM_TUTUP; h++) {
         const waktu = pad(h) + ":00";
         const c = el("div", "time", waktu);
@@ -818,12 +882,25 @@ function buatJam() {
         const lewat = hariIni && h * 60 <= menitSekarang;
         const penuh = bentrok(aktif, tmp.tanggal.iso, waktu);
         const lewatTutup = h * 60 + durasiTotal(orang[aktif]) > JAM_TUTUP * 60;
+        const istirahat = kenaIstirahat(h * 60, durasiTotal(orang[aktif]));
+        const dipakai = sibukDi(ID_PEGAWAI[orang[aktif].pegawai], tmp.tanggal.iso, h * 60, durasiTotal(orang[aktif]));
 
-        if (lewat || penuh || lewatTutup) {
+        if (istirahat && h !== 12) listIst.push(waktu);
+        if (lewatTutup && !istirahat) listTutupL.push(waktu);
+        if (lewat || penuh || lewatTutup || istirahat || dipakai) {
             c.classList.add("off");
+            if (istirahat && h === 12) {
+                c.appendChild(el("small", "", "Istirahat"));
+                c.lastChild.style.display = "block";
+                c.lastChild.style.fontSize = "11px";
+            }
             c.title = lewat ? "Jam sudah lewat"
-                : (lewatTutup ? "Layanan tidak selesai sebelum salon tutup"
-                    : "Pegawai sudah dipakai di jam ini");
+                : (dipakai === "tahan" ? "Sedang ditahan customer lain (menunggu pembayaran)"
+                : (dipakai === "booking" ? "Sudah dipesan customer lain"
+                : (istirahat ? (h === 12 ? "Jam istirahat pegawai (12.00 - 13.00)"
+                    : "Layanan " + durasiTotal(orang[aktif]) + " menit dari jam ini selesai pukul " + pad(Math.floor((h * 60 + durasiTotal(orang[aktif])) / 60)) + "." + pad((h * 60 + durasiTotal(orang[aktif])) % 60) + " dan bertabrakan dengan istirahat pegawai (12.00 - 13.00)")
+                    : (lewatTutup ? "Layanan tidak selesai sebelum salon tutup"
+                        : "Pegawai sudah dipakai di jam ini"))));
         } else {
             if (tmp.jam === waktu) c.classList.add("active");
 
@@ -837,6 +914,7 @@ function buatJam() {
 
         grid.appendChild(c);
     }
+    pasangCatatan(grid, durasiTotal(orang[aktif]), listIst, listTutupL, JAM_TUTUP);
 }
 
 function ringkasPopup() {
@@ -852,7 +930,7 @@ function ringkasPopup() {
     o.layanan.forEach(function (n) {
         const r = el("div", "rc-row");
         r.appendChild(el("span", "", n));
-        r.appendChild(el("span", "", rupiah(harga(n))));
+        r.appendChild(el("span", "", rupiah(harga(n, o))));
         box.appendChild(r);
     });
 
@@ -877,53 +955,61 @@ function ringkasPopup() {
     if (btnSimpan) btnSimpan.disabled = !(tmp.tanggal && tmp.jam);
 }
 
-function simpanJadwal() {
-    if (!tmp.tanggal || !tmp.jam) return;
-
-    orang[aktif].tanggal = tmp.tanggal;
-    orang[aktif].jam = tmp.jam;
-
-    tutupJadwal();
-    renderOrang();
-    renderRincian();
-}
-
-// Overlay dismiss
-const jmOverlayEl = document.getElementById("jmOverlay");
-if (jmOverlayEl) {
-    jmOverlayEl.addEventListener("click", function (e) {
-        if (e.target === this) tutupJadwal();
+/* kirim semua jadwal yang sudah dipilih ke server supaya jamnya ditahan */
+function tahanJadwal() {
+    const items = orang.filter(function (o) { return o.tanggal && o.jam && o.pegawai; }).map(function (o) {
+        return {
+            pegawai: ID_PEGAWAI[o.pegawai],
+            jadwal: o.tanggal.iso + " " + o.jam + ":00",
+            layanan: o.layanan.map(function (n) { return ID_LAYANAN[n]; })
+        };
+    });
+    return fetch(new URL("../api/index.php/tahanan", location.href), {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_salon: ID_SALON, lanjut: batasBayar > 0, items: items })
+    }).then(function (r) {
+        return r.json().then(function (j) { j.status = r.status; return j; });
     });
 }
 
-// Pratinjau Bukti Transfer
-const buktiEl = document.getElementById("bukti");
-if (buktiEl) {
-    buktiEl.addEventListener("change", function () {
-        const file = this.files[0];
-        const nama = document.getElementById("namaFile");
-        const preview = document.getElementById("previewBukti");
+/* ambil ulang daftar jam terpakai (dipanggil kalau jam yang dipilih ternyata sudah diambil orang lain) */
+function segarkanSibuk() {
+    return fetch(new URL("../api/index.php/booking/" + encodeURIComponent(ID_SALON) + "?peran=customer", location.href), { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (d && d.ok) { SIBUK = d.sibuk || {}; KUOTA = d.kuota || {}; TUTUP = d.tutup || {}; } })
+        .catch(function () {});
+}
 
-        if (preview) preview.style.display = "none";
+let sedangTahan = false;
+function simpanJadwal() {
+    if (!tmp.tanggal || !tmp.jam || sedangTahan) return;
 
-        if (!file) {
-            if (nama) nama.textContent = "Belum ada file dipilih (JPG, PNG, atau PDF, maks. 2 MB).";
+    const o = orang[aktif];
+    const lama = { tanggal: o.tanggal, jam: o.jam };
+    o.tanggal = tmp.tanggal;
+    o.jam = tmp.jam;
+    sedangTahan = true;
+
+    tahanJadwal().then(function (hasil) {
+        sedangTahan = false;
+        if (!hasil.ok) {
+            o.tanggal = lama.tanggal;
+            o.jam = lama.jam;
+            if (hasil.status === 401) { window.location.href = "../login.php"; return; }
+            alert(hasil.pesan || "Jadwal tidak bisa ditahan. Pilih jam lain.");
+            segarkanSibuk().then(function () { buatJam(); });
             return;
         }
-
-        if (file.size > MAX_UKURAN) {
-            alert("Ukuran file maksimal 2 MB.");
-            this.value = "";
-            if (nama) nama.textContent = "Belum ada file dipilih (JPG, PNG, atau PDF, maks. 2 MB).";
-            return;
-        }
-
-        if (nama) nama.textContent = "File: " + file.name;
-
-        if (file.type.startsWith("image/") && preview) {
-            preview.src = URL.createObjectURL(file);
-            preview.style.display = "block";
-        }
+        mulaiPewaktu(hasil.sisa);   // batas waktu pembayaran mulai berjalan (atau lanjut)
+        tutupJadwal();
+        renderOrang();
+        renderRincian();
+    }).catch(function () {
+        sedangTahan = false;
+        o.tanggal = lama.tanggal;
+        o.jam = lama.jam;
+        alert("Gagal terhubung ke server. Coba simpan jadwal lagi.");
     });
 }
 
@@ -956,7 +1042,7 @@ function konfirmasi() {
         }
 
         if (o.pegawai === "") {
-            alert("Pilih pegawai yang melayani " + nama + ".");
+            alert("Pilih pegawai atau owner yang melayani " + nama + ".");
             return;
         }
 
@@ -969,6 +1055,14 @@ function konfirmasi() {
     const bukti = document.getElementById("bukti").files[0];
     if (!bukti) {
         alert("Upload bukti transfer terlebih dahulu.");
+        return;
+    }
+    if (bukti.type !== "image/jpeg" && bukti.type !== "image/png") {
+        alert("Bukti transfer harus berupa foto berformat JPG atau PNG.");
+        return;
+    }
+    if (bukti.size > 2 * 1024 * 1024) {
+        alert("Ukuran bukti transfer maksimal 2 MB.");
         return;
     }
 
@@ -994,7 +1088,8 @@ function konfirmasi() {
 
     sedangKirim = true;
 
-    fetch("simpan_booking.php", { method: "POST", body: fd })
+    /* REST: POST /api/reservasi */
+    fetch("../api/index.php/reservasi", { method: "POST", body: fd, credentials: "same-origin" })
         .then(function (r) { return r.json(); })
         .then(function (hasil) {
             sedangKirim = false;
@@ -1012,8 +1107,118 @@ function konfirmasi() {
         });
 }
 
-// Mulai rendering awal saat DOM siap
-renderOrang();
+/* ===== ambil data form dari REST API ===== */
+function isiTeks(id, teks) {
+    const x = document.getElementById(id);
+    if (x) x.textContent = teks;
+}
+
+function muatData() {
+    const wrap = document.getElementById("people");
+    if (wrap) wrap.appendChild(el("div", "info", "Memuat data salon..."));
+
+    return fetch(new URL("../api/index.php/booking/" + encodeURIComponent(ID_SALON) + "?peran=customer", location.href), { credentials: "same-origin" })
+        .then(function (r) { return r.json().then(function (j) { return { s: r.status, j: j }; }); })
+        .then(function (h) {
+            if (h.s === 401) { window.location.href = "../login.php"; return; }
+            if (h.s === 404) { window.location.href = "pilih_salon.php"; return; }
+            if (!h.j.ok) { if (wrap) wrap.textContent = h.j.pesan || "Gagal memuat data reservasi."; return; }
+            const d = h.j;
+
+            SALON         = d.salon.nama;
+            JAM_BUKA      = d.salon.buka;
+            JAM_TUTUP     = d.salon.tutup;
+            MAKS_ORANG    = d.maks_orang;
+            LAYANAN_WARNA = d.layanan_warna;
+            LAYANAN_MODEL = d.layanan_model;
+            JENIS_WARNA   = d.jenis_warna;
+            KUOTA         = d.kuota || {};
+            TUTUP         = d.tutup || {};
+            SIBUK         = d.sibuk || {};
+            WARNA         = d.warna;
+
+            LAYANAN    = d.layanan.map(function (l) { return { nama: l.nama, harga: l.harga, durasi: l.durasi }; });
+            ID_LAYANAN = {};
+            d.layanan.forEach(function (l) { ID_LAYANAN[l.nama] = l.id; });
+
+            MODEL = d.model.map(function (m) { return { nama: m.nama, gambar: m.gambar ? "../" + m.gambar : "" }; });
+
+            PEGAWAI    = d.pegawai.map(function (p) { return p.label; });
+            ID_PEGAWAI = {};
+            BIAYA_PEG = {}; OWNER_PEG = {};
+            d.pegawai.forEach(function (p) { ID_PEGAWAI[p.label] = p.id; BIAYA_PEG[p.label] = p.biaya || 0; OWNER_PEG[p.label] = !!p.owner; });
+
+            // jenis pewarnaan awal tiap orang mengikuti daftar dari server
+            orang.forEach(function (o) { if (!o.jenisWarna) o.jenisWarna = JENIS_WARNA[0]; });
+
+            // info salon, pembayaran
+            isiTeks("infoSalonNama", d.salon.nama);
+            isiTeks("infoJam", "\u2022 Jam Buka: " + (d.salon.jam_operasional || "-") + " WIB");
+            isiTeks("infoFasilitas", "\u2022 Fasilitas: " + (d.fasilitas.length ? d.fasilitas.join(" \u00b7 ") : "-"));
+            isiTeks("infoBank", "Bank " + d.salon.nama_bank + " \u00b7 " + d.salon.nomor_rekening);
+            isiTeks("infoAtasNama", "a.n. " + d.salon.atas_nama + " (" + d.salon.nama + ")");
+
+            strukturSekarang = [d.salon, d.layanan, d.pegawai, d.fasilitas];
+            sidikData = JSON.stringify([d.salon, d.layanan, d.pegawai, d.kuota, d.tutup, d.sibuk, d.fasilitas, d.maks_orang]);
+            renderOrang();
+            renderRincian();
+        })
+        .catch(function () { if (wrap) wrap.textContent = "Tidak dapat terhubung ke server."; });
+}
+
+/* ===== Otomatis memperbarui data (jadwal pegawai, libur, jam terpakai, harga, daftar pegawai) tanpa refresh ===== */
+let sidikData = "";
+let sedangSegar = false;
+function segarkanOtomatis() {
+    if (sedangSegar || document.hidden || !SALON) return;
+    sedangSegar = true;
+    fetch(new URL("../api/index.php/booking/" + encodeURIComponent(ID_SALON) + "?peran=customer", location.href), { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            sedangSegar = false;
+            if (!d || !d.ok) return;
+            const sidik = JSON.stringify([d.salon, d.layanan, d.pegawai, d.kuota, d.tutup, d.sibuk, d.fasilitas, d.maks_orang]);
+            if (sidikData === "") { sidikData = sidik; return; }
+            if (sidik === sidikData) return;
+            const strukturLama = JSON.stringify([d.salon, d.layanan, d.pegawai, d.fasilitas]) !== JSON.stringify(strukturSekarang);
+            sidikData = sidik;
+
+            JAM_BUKA = d.salon.buka; JAM_TUTUP = d.salon.tutup; MAKS_ORANG = d.maks_orang;
+            KUOTA = d.kuota || {}; TUTUP = d.tutup || {}; SIBUK = d.sibuk || {};
+            LAYANAN = d.layanan.map(function (l) { return { nama: l.nama, harga: l.harga, durasi: l.durasi }; });
+            ID_LAYANAN = {}; d.layanan.forEach(function (l) { ID_LAYANAN[l.nama] = l.id; });
+            PEGAWAI = d.pegawai.map(function (p) { return p.label; });
+            ID_PEGAWAI = {}; BIAYA_PEG = {}; OWNER_PEG = {};
+            d.pegawai.forEach(function (p) { ID_PEGAWAI[p.label] = p.id; BIAYA_PEG[p.label] = p.biaya || 0; OWNER_PEG[p.label] = !!p.owner; });
+            strukturSekarang = [d.salon, d.layanan, d.pegawai, d.fasilitas];
+
+            isiTeks("infoJam", "\u2022 Jam Buka: " + (d.salon.jam_operasional || "-") + " WIB");
+            isiTeks("infoFasilitas", "\u2022 Fasilitas: " + (d.fasilitas.length ? d.fasilitas.join(" \u00b7 ") : "-"));
+
+            if (strukturLama) {
+                /* pegawai / layanan berubah: pilihan yang sudah tidak ada dikosongkan */
+                orang.forEach(function (o) {
+                    o.layanan = o.layanan.filter(function (n) { return ID_LAYANAN[n]; });
+                    if (o.pegawai !== "" && !ID_PEGAWAI[o.pegawai]) { o.pegawai = ""; o.tanggal = null; o.jam = ""; }
+                });
+                if (aktif < 0) renderOrang();
+            }
+            renderRincian();
+
+            /* kalau jendela pilih tanggal & jam sedang terbuka, gambar ulang */
+            if (aktif >= 0 && orang[aktif]) {
+                if (orang[aktif].pegawai === "") { tutupJadwal(); return; }
+                buatTanggal();
+                if (tmp.tanggal) buatJam();
+            }
+        })
+        .catch(function () { sedangSegar = false; });
+}
+let strukturSekarang = null;
+setInterval(segarkanOtomatis, 5000);
+
+// Mulai: ambil data dari API, lalu tampilkan form
+muatData();
 renderRincian();
 </script>
 ';
@@ -1030,9 +1235,9 @@ require __DIR__ . '/includes/header.php';
 
             <label>Salon Terpilih</label>
             <div class="salon">
-                <b><?= e($salon) ?></b>
-                <div class="info">&bull; Jam Buka: <?= e($dataSalon['jam_operasional'] ?: '-') ?> WIB</div>
-                <div class="info">&bull; Fasilitas: <?= e($fasilitas ? implode(' · ', $fasilitas) : '-') ?></div>
+                <b id="infoSalonNama">Memuat...</b>
+                <div class="info" id="infoJam"></div>
+                <div class="info" id="infoFasilitas"></div>
             </div>
 
             <label>Orang yang Dibooking</label>
@@ -1047,14 +1252,14 @@ require __DIR__ . '/includes/header.php';
             <label style="margin-top: 20px;">Metode Pembayaran</label>
             <div class="pay-box">
                 <b>Transfer Bank (Bayar Penuh)</b>
-                <div class="info">Bank <?= e($dataSalon['nama_bank']) ?> &middot; <?= e($dataSalon['nomor_rekening']) ?></div>
-                <div class="info">a.n. <?= e($dataSalon['atas_nama']) ?> (<?= e($salon) ?>)</div>
+                <div class="info" id="infoBank"></div>
+                <div class="info" id="infoAtasNama"></div>
             </div>
 
             <label style="margin-top: 20px;" for="bukti">Upload Bukti Transfer</label>
             <div class="upload-box">
-                <input type="file" id="bukti" accept="image/*,application/pdf">
-                <div class="info" id="namaFile">Belum ada file dipilih (JPG, PNG, atau PDF, maks. 2 MB).</div>
+                <input type="file" id="bukti" accept="image/jpeg,image/png">
+                <div class="info" id="namaFile">Belum ada file dipilih (JPG atau PNG, maks. 2 MB).</div>
                 <img id="previewBukti" alt="Pratinjau bukti transfer">
             </div>
 

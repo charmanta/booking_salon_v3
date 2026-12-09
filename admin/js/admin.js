@@ -197,3 +197,77 @@
 
 })();
 
+
+
+/**
+ * =====================================================================
+ * RESERVIN — PEMBARUAN OTOMATIS (live update)
+ * Dipakai bersama oleh panel admin dan pegawai.
+ * Tiap beberapa detik menanyakan "sidik" data ke server
+ * (admin/proses/versi.php atau pegawai/versi.php). Bila datanya berubah
+ * (booking baru, pembayaran dikonfirmasi, jadwal diganti, presensi, dll.)
+ * halaman dimuat ulang sendiri, tanpa menekan F5.
+ * Halaman TIDAK dimuat ulang saat ada pop-up terbuka, kolom isian sedang
+ * dipakai/belum disimpan, atau file belum dikirim.
+ * =====================================================================
+ */
+(function () {
+    "use strict";
+
+    var JEDA = 5000; // milidetik
+
+    var path = location.pathname.toLowerCase();   // folder bisa tertulis "Pegawai" atau "pegawai"
+    var url  = null;
+    /* REST: GET /api/versi (admin dan pegawai sama-sama satu tingkat di bawah folder utama) */
+    if (path.indexOf("/pegawai/") !== -1 || path.indexOf("/admin/") !== -1) url = "../api/index.php/versi";
+    if (!url) return;
+
+    var terakhir = null;   // sidik yang terakhir dilihat
+    var berubah  = false;  // ada perubahan yang menunggu dimuat ulang
+    var berhenti = false;  // sesi habis / server tidak merespons benar
+
+    function sibuk() {
+        // pop-up terbuka
+        if (document.querySelector('[class*="modal"].show, [class*="overlay"].show, dialog[open]')) return true;
+
+        // sedang mengetik / memilih di kolom isian
+        var a = document.activeElement;
+        if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "button" && a.type !== "submit") return true;
+
+        // ada isian yang sudah diubah tapi belum disimpan, atau file yang belum dikirim
+        var kolom = document.querySelectorAll("main input, main textarea");
+        for (var i = 0; i < kolom.length; i++) {
+            var k = kolom[i];
+            if (k.type === "file") { if (k.files && k.files.length) return true; continue; }
+            if (k.readOnly || k.disabled || k.type === "hidden" || k.type === "button" || k.type === "submit") continue;
+            if (k.type === "checkbox" || k.type === "radio") { if (k.checked !== k.defaultChecked) return true; continue; }
+            if (k.value !== k.defaultValue) return true;
+        }
+        return false;
+    }
+
+    function cobaMuat() {
+        if (berubah && !document.hidden && !sibuk()) location.reload();
+    }
+
+    function periksa() {
+        if (berhenti || document.hidden) return;
+
+        fetch(url, { credentials: "same-origin", cache: "no-store" })
+            .then(function (r) {
+                if (r.status === 401 || r.status === 403) { berhenti = true; return null; }
+                return r.json();
+            })
+            .then(function (j) {
+                if (!j || !j.ok) return;
+                if (terakhir === null) { terakhir = j.v; return; }
+                if (j.v !== terakhir) berubah = true;
+                cobaMuat();
+            })
+            .catch(function () { /* koneksi putus sebentar: coba lagi nanti */ });
+    }
+
+    setInterval(function () { periksa(); cobaMuat(); }, JEDA);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) periksa(); });
+    periksa();
+})();

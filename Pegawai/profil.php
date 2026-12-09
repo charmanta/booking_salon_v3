@@ -27,17 +27,7 @@ $menu = [
     ['profil.php',           'Profil',           'user',    true],
 ];
 
-/* data akun: dari tabel pegawai (nama_pegawai, email, no_hp, alamat) */
-$akun = [
-    'nama'    => $PG['nama_pegawai'],
-    'telepon' => $PG['no_hp'] ?? '',
-    'email'   => $PG['email'] ?? '',
-    'alamat'  => $PG['alamat'] ?? '',
-    'jabatan' => !empty($PG['specialist']) ? $PG['specialist'] : 'Pegawai',
-];
-
-/* status hari ini: Aktif bila sudah presensi di Dashboard */
-$sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
+/* data akun diambil JavaScript lewat GET /api/profil?peran=pegawai */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -84,7 +74,7 @@ $sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
                 </div>
             </div>
 
-            <a href="../login.php" class="ad-link">
+            <a href="../logout.php?peran=pegawai" class="ad-link">
                 <?= ikon('logout') ?>
                 Logout
             </a>
@@ -133,7 +123,7 @@ $sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 
                 <div class="ad-dd" id="userMenu">
                     <a href="profil.php"><?= ikon('user') ?> Profil</a>
-                    <a href="../login.php"><?= ikon('logout') ?> Logout</a>
+                    <a href="../logout.php?peran=pegawai"><?= ikon('logout') ?> Logout</a>
                 </div>
 
             </div>
@@ -155,8 +145,8 @@ $sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
                 <div class="ad-kepala">
                     <div class="ad-ava"><?= e($pegawai['inisial']) ?></div>
                     <div>
-                        <b><?= e($akun['nama']) ?></b>
-                        <small><?= e($pegawai['peran']) ?> · <?= e($pegawai['salon']) ?></small>
+                        <b id="pNama"><?= e($pegawai['nama']) ?></b>
+                        <small id="pPeran"><?= e($pegawai['peran']) ?> · <?= e($pegawai['salon']) ?></small>
                     </div>
                 </div>
             </section>
@@ -177,22 +167,22 @@ $sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 
                         <div class="ad-field">
                             <label for="nama">Nama Lengkap</label>
-                            <input type="text" id="nama" name="nama" value="<?= e($akun['nama']) ?>">
+                            <input type="text" id="nama" name="nama" value="">
                         </div>
 
                         <div class="ad-field">
                             <label for="telepon">No. Telepon</label>
-                            <input type="text" id="telepon" name="telepon" value="<?= e($akun['telepon']) ?>">
+                            <input type="text" id="telepon" name="telepon" value="">
                         </div>
 
                         <div class="ad-field">
                             <label for="email">Email</label>
-                            <input type="email" id="email" name="email" value="<?= e($akun['email']) ?>">
+                            <input type="email" id="email" name="email" value="">
                         </div>
 
                         <div class="ad-field">
                             <label for="alamat">Alamat</label>
-                            <textarea id="alamat" name="alamat"><?= e($akun['alamat']) ?></textarea>
+                            <textarea id="alamat" name="alamat"></textarea>
                         </div>
 
                     </div>
@@ -213,18 +203,18 @@ $sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 
                         <div class="ad-field">
                             <label for="jabatan">Jabatan</label>
-                            <input type="text" id="jabatan" value="<?= e($akun['jabatan']) ?>" readonly>
+                            <input type="text" id="jabatan" value="" readonly>
                         </div>
 
                         <div class="ad-field">
                             <label for="salon">Salon</label>
-                            <input type="text" id="salon" value="<?= e($pegawai['salon']) ?>" readonly>
+                            <input type="text" id="salon" value="" readonly>
                         </div>
 
                         <div class="ad-field">
-                            <span class="lbl">Status Hari Ini</span>
-                            <div><span class="ad-pil <?= $sudahPresensi ? 'ok' : 'off' ?>"><?= $sudahPresensi ? 'Aktif' : 'Nonaktif' ?></span></div>
-                            <p class="ad-bantu">Berubah menjadi Aktif setelah Anda mengirim presensi di <a href="dashboard.php#presensi">Dashboard</a>.</p>
+                            <span class="lbl">Status Akun</span>
+                            <div><span class="ad-pil off" id="statusHariIni">Nonaktif</span></div>
+                            <p class="ad-bantu">Diatur oleh admin salon. Kehadiran hari ini: <b id="kehadiranHariIni">-</b> (presensi di <a href="dashboard.php#presensi">Dashboard</a>).</p>
                         </div>
 
                     </div>
@@ -269,9 +259,43 @@ $sudahPresensi = (bool)pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
 
 /* ===== profil ===== */
 
+/* REST: GET /api/profil?peran=pegawai */
+let profilSiap = false;
+
+function muatProfil() {
+    return fetch(new URL("../api/index.php/profil?peran=pegawai", location.href), { credentials: "same-origin" })
+        .then(function (r) {
+            if (r.status === 401) { window.location.href = "../login.php"; throw new Error("401"); }
+            return r.json();
+        })
+        .then(function (j) {
+            if (!j.ok) { alert(j.pesan || "Gagal memuat profil."); return; }
+            const d = j.data;
+            document.getElementById("pNama").textContent = d.nama;
+            document.getElementById("pPeran").textContent = d.peran + " · " + d.salon;
+            document.getElementById("nama").value = d.nama;
+            document.getElementById("telepon").value = d.telepon;
+            document.getElementById("email").value = d.email;
+            document.getElementById("alamat").value = d.alamat;
+            document.getElementById("jabatan").value = d.jabatan;
+            document.getElementById("salon").value = d.salon;
+            const st = document.getElementById("statusHariIni");
+            st.className = "ad-pil " + (d.aktif ? "ok" : "off");
+            st.textContent = d.aktif ? "Aktif" : "Nonaktif";
+            document.getElementById("kehadiranHariIni").textContent = d.kehadiran || "-";
+            profilSiap = true;
+        })
+        .catch(function (e) { if (e.message !== "401") alert("Tidak dapat terhubung ke server."); });
+}
+
 function simpanProfil(e) {
 
     if (e) e.preventDefault();
+
+    if (!profilSiap) {
+        alert("Data profil belum selesai dimuat. Tunggu sebentar.");
+        return false;
+    }
 
     if (document.getElementById("nama").value.trim() === "") {
         alert("Nama lengkap wajib diisi.");
@@ -285,12 +309,16 @@ function simpanProfil(e) {
         return false;
     }
 
-    const f = new FormData();
+    const data = {};
     ["nama", "telepon", "email", "alamat", "password"].forEach(function (k) {
-        f.append(k, document.getElementById(k).value);
+        data[k] = document.getElementById(k).value;
     });
 
-    fetch("simpan_profil.php", { method: "POST", body: f, credentials: "same-origin" })
+    /* REST: PUT /api/profil */
+    fetch(new URL("../api/index.php/profil?peran=pegawai", location.href), {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data), credentials: "same-origin"
+    })
         .then(function (r) { return r.json(); })
         .then(function (j) {
             if (!j.ok) { alert(j.pesan || "Gagal menyimpan."); return; }
@@ -309,6 +337,8 @@ document.getElementById("btnLihat").addEventListener("click", function () {
     p.type = tampil ? "text" : "password";
     this.textContent = tampil ? "Sembunyikan" : "Lihat";
 });
+
+muatProfil();
 
 
 </script>

@@ -1,68 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/koneksi.php';   // [BARU] koneksi database ($pdo)
-
-$error = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $namaSalon  = trim($_POST['nama_salon'] ?? '');
-    $alamat     = trim($_POST['alamat_salon'] ?? '');
-    $kota       = trim($_POST['kota'] ?? '');                 // [BARU]
-    $jam        = trim($_POST['jam_operasional'] ?? '');
-    $namaBank   = trim($_POST['nama_bank'] ?? '');            // [BARU]
-    $noRek      = trim($_POST['nomor_rekening'] ?? '');       // [BARU]
-    $atasNama   = trim($_POST['atas_nama'] ?? '');            // [BARU]
-    $namaAdmin  = trim($_POST['nama_admin'] ?? '');
-    $email      = trim($_POST['email'] ?? '');                // [GANTI] dulu: username
-    $password   = $_POST['password'] ?? '';
-    $konfirm    = $_POST['konfirmasi'] ?? '';
-
-    if ($namaSalon === '' || $alamat === '' || $kota === '' || $jam === ''
-        || $namaBank === '' || $noRek === '' || $atasNama === ''
-        || $namaAdmin === '' || $email === '' || $password === '') {
-        $error = 'Semua kolom wajib diisi.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = 'Format email tidak valid.';
-    } elseif ($password !== $konfirm) {
-        $error = 'Konfirmasi password tidak sama.';
-    } else {
-        // [BARU] cek email belum dipakai
-        $cek = $pdo->prepare("SELECT 1 FROM user WHERE email = ?");
-        $cek->execute([$email]);
-
-        if ($cek->fetch()) {
-            $error = 'Email sudah terdaftar.';
-        } else {
-            try {
-                // dua INSERT harus berhasil bersama-sama, kalau salah satu gagal dibatalkan semua
-                $pdo->beginTransaction();
-
-                // 1) akun admin (password polos untuk tahap belajar; nanti ganti password_hash)
-                $pdo->prepare(
-                    "INSERT INTO user (nama, email, password, role) VALUES (?, ?, ?, 'admin')"
-                )->execute([$namaAdmin, $email, $password]);
-                $idUser = (int)$pdo->lastInsertId();
-
-                // 2) salon milik admin itu
-                $pdo->prepare(
-                    "INSERT INTO salon (id_user, nama_salon, alamat, kota, jam_operasional,
-                                        nama_bank, nomor_rekening, atas_nama)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                )->execute([$idUser, $namaSalon, $alamat, $kota, $jam,
-                            $namaBank, $noRek, $atasNama]);
-                $idSalon = (int)$pdo->lastInsertId();
-
-                $pdo->commit();
-
-                header('Location: login.php?salon=' . $idSalon);
-                exit;
-            } catch (PDOException $ex) {
-                $pdo->rollBack();
-                $error = 'Pendaftaran gagal, coba lagi.';
-            }
-        }
-    }
-}
+/* daftar_salon.php: formulir saja. Penyimpanan dilakukan REST API: POST /api/daftar_salon (api/index.php) */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -99,54 +36,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <h1>Daftar Salon</h1>
         <p class="lead">Isi data untuk mendaftarkan salonmu.</p>
 
-        <form method="post" action="daftar_salon.php">
-            <?php if ($error): ?>
-                <div class="alert-error"><?= htmlspecialchars($error) ?></div>
-            <?php endif; ?>
+        <form id="formSalon" novalidate>
+            <div class="alert-error" id="pesan" style="display:none"></div>
 
             <h3>Data salon</h3>
             <div class="field">
                 <label for="nama_salon">Nama Salon</label>
-                <input type="text" id="nama_salon" name="nama_salon" placeholder="Contoh: Luna Salon" value="<?= htmlspecialchars($_POST['nama_salon'] ?? '') ?>" required>
+                <input type="text" id="nama_salon" name="nama_salon" placeholder="Contoh: Luna Salon" required>
             </div>
             <div class="field">
                 <label for="alamat_salon">Alamat Salon</label>
-                <input type="text" id="alamat_salon" name="alamat_salon" placeholder="Nama jalan dan nomor" value="<?= htmlspecialchars($_POST['alamat_salon'] ?? '') ?>" required>
+                <input type="text" id="alamat_salon" name="alamat_salon" placeholder="Nama jalan dan nomor" required>
             </div>
             <!-- [BARU] kota, dipakai di kartu "Pilihan Salon" -->
             <div class="field">
                 <label for="kota">Kota</label>
-                <input type="text" id="kota" name="kota" placeholder="Contoh: Bandung" value="<?= htmlspecialchars($_POST['kota'] ?? '') ?>" required>
+                <input type="text" id="kota" name="kota" placeholder="Contoh: Bandung" required>
             </div>
             <div class="field">
                 <label for="jam_operasional">Jam Operasional</label>
-                <input type="text" id="jam_operasional" name="jam_operasional" placeholder="Contoh: 09.00 - 20.00" value="<?= htmlspecialchars($_POST['jam_operasional'] ?? '') ?>" required>
+                <input type="text" id="jam_operasional" name="jam_operasional" placeholder="Contoh: 09.00 - 20.00" required>
             </div>
 
             <!-- [BARU] rekening tujuan transfer customer -->
             <h3>Rekening pembayaran</h3>
             <div class="field">
                 <label for="nama_bank">Nama Bank</label>
-                <input type="text" id="nama_bank" name="nama_bank" placeholder="Contoh: BCA" value="<?= htmlspecialchars($_POST['nama_bank'] ?? '') ?>" required>
+                <input type="text" id="nama_bank" name="nama_bank" placeholder="Contoh: BCA" required>
             </div>
             <div class="field">
                 <label for="nomor_rekening">Nomor Rekening</label>
-                <input type="text" id="nomor_rekening" name="nomor_rekening" placeholder="Nomor rekening salon" value="<?= htmlspecialchars($_POST['nomor_rekening'] ?? '') ?>" required>
+                <input type="text" id="nomor_rekening" name="nomor_rekening" placeholder="Nomor rekening salon" required>
             </div>
             <div class="field">
                 <label for="atas_nama">Atas Nama</label>
-                <input type="text" id="atas_nama" name="atas_nama" placeholder="Nama pemilik rekening" value="<?= htmlspecialchars($_POST['atas_nama'] ?? '') ?>" required>
+                <input type="text" id="atas_nama" name="atas_nama" placeholder="Nama pemilik rekening" required>
             </div>
 
             <h3>Akun admin</h3>
             <div class="field">
                 <label for="nama_admin">Nama Admin</label>
-                <input type="text" id="nama_admin" name="nama_admin" placeholder="Nama lengkap admin" value="<?= htmlspecialchars($_POST['nama_admin'] ?? '') ?>" required>
+                <input type="text" id="nama_admin" name="nama_admin" placeholder="Nama lengkap admin" required>
             </div>
             <!-- [GANTI] username -> email (tabel user memakai email untuk login) -->
             <div class="field">
                 <label for="email">Email</label>
-                <input type="email" id="email" name="email" placeholder="Email untuk masuk" value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" required>
+                <input type="email" id="email" name="email" placeholder="Email untuk masuk" required>
             </div>
             <div class="field">
                 <label for="password">Password</label>
@@ -157,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input type="password" id="konfirmasi" name="konfirmasi" placeholder="Ulangi password" required>
             </div>
 
-            <button type="submit" class="btn-block">Daftarkan Salon</button>
+            <button type="submit" class="btn-block" id="btnDaftar">Daftarkan Salon</button>
         </form>
 
         <div class="form-links">
@@ -166,6 +101,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </section>
 
 </main>
+
+<script>
+window.addEventListener("error", function (e) {
+    const p = document.getElementById("pesan");
+    if (p) { p.textContent = "Error JavaScript: " + e.message; p.style.display = "block"; }
+});
+/* REST: POST /api/daftar_salon -> membuat akun admin + salon di database */
+document.getElementById("formSalon").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const pesan = document.getElementById("pesan"), btn = document.getElementById("btnDaftar");
+    function salah(t) { pesan.textContent = t; pesan.style.display = "block"; btn.disabled = false; pesan.scrollIntoView({ block: "center" }); }
+    pesan.style.display = "none";
+    const kolom = ["nama_salon", "alamat_salon", "kota", "jam_operasional", "nama_bank", "nomor_rekening", "atas_nama", "nama_admin", "email", "password", "konfirmasi"];
+    const data = {};
+    kolom.forEach(function (k) { const v = document.getElementById(k).value; data[k] = (k === "password" || k === "konfirmasi") ? v : v.trim(); });
+    for (let i = 0; i < kolom.length; i++) {
+        if (kolom[i] !== "konfirmasi" && data[kolom[i]] === "") { salah("Semua kolom wajib diisi."); return; }
+    }
+    if (data.password !== data.konfirmasi) { salah("Konfirmasi password tidak sama."); return; }
+    btn.disabled = true;
+    fetch("api/index.php/daftar_salon", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data), credentials: "same-origin"
+    })
+        .then(function (r) {
+            return r.text().then(function (teks) {
+                let j = null;
+                try { j = JSON.parse(teks); } catch (x) {}
+                if (!j) { salah("Server membalas HTTP " + r.status + " (bukan JSON). Pastikan api/index.php terbaru sudah terpasang. Awal balasan: " + teks.replace(/<[^>]*>/g, " ").trim().slice(0, 120)); return; }
+                if (!j.ok) { salah(j.pesan || "Gagal (HTTP " + r.status + ")."); return; }
+                window.location.href = j.redirect;
+            });
+        })
+        .catch(function (err) { salah("Tidak dapat terhubung ke server: " + err.message); });
+});
+</script>
 
 <script>
 document.querySelectorAll('input[type="password"]').forEach(function (input) {

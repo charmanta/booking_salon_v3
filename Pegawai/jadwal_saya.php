@@ -31,34 +31,7 @@ $menu = [
     ['profil.php',           'Profil',           'user',     false],
 ];
 
-$namaHari = [1 => 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-$bulan    = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-$hariIni  = (int)date('N');
-
-/* jadwal kerja: hari kerja & jam dari data pegawai / jam operasional salon */
-$jadwal = pg_jadwal($PG);
-
-/* presensi hari ini: null = belum, atau ['jam' => 'H:i'] */
-$presensiHariIni = pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
-
-/* tanggal tiap hari pada pekan ini */
-$senin = strtotime('monday this week');
-$tgl   = [];
-foreach ($namaHari as $no => $h) {
-    $t = strtotime('+' . ($no - 1) . ' day', $senin);
-    $tgl[$no] = date('j', $t) . ' ' . $bulan[(int)date('n', $t)];
-}
-$minggu  = strtotime('+6 day', $senin);
-$rentang = date('j', $senin) . ' ' . $bulan[(int)date('n', $senin)] . ' – ' . date('j', $minggu) . ' ' . $bulan[(int)date('n', $minggu)] . ' ' . date('Y', $minggu);
-
-/* durasi & total */
-$menitSehari = (strtotime($jadwal['pulang']) - strtotime($jadwal['masuk'])) / 60;
-function fmtJam($menit) {
-    return rtrim(rtrim(number_format($menit / 60, 1, ',', ''), '0'), ',');
-}
-$jmlHari   = count($jadwal['hari']);
-$hariLibur = array_values(array_diff(array_keys($namaHari), $jadwal['hari']));
-$namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) { return $namaHari[$h]; }, $hariLibur)) : 'Tidak ada';
+/* jadwal, presensi, tanggal pekan ini: diambil JavaScript lewat GET /api/jadwal?peran=pegawai */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -105,7 +78,7 @@ $namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) 
                 </div>
             </div>
 
-            <a href="../login.php" class="ad-link">
+            <a href="../logout.php?peran=pegawai" class="ad-link">
                 <?= ikon('logout') ?>
                 Logout
             </a>
@@ -154,7 +127,7 @@ $namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) 
 
                 <div class="ad-dd" id="userMenu">
                     <a href="profil.php"><?= ikon('user') ?> Profil</a>
-                    <a href="../login.php"><?= ikon('logout') ?> Logout</a>
+                    <a href="../logout.php?peran=pegawai"><?= ikon('logout') ?> Logout</a>
                 </div>
 
             </div>
@@ -176,21 +149,21 @@ $namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) 
                 <div class="ad-stat">
                     <div class="ad-ic tan"><?= ikon('kalender') ?></div>
                     <div>
-                        <div class="nilai"><?= $jmlHari ?> hari</div>
+                        <div class="nilai" id="stHari">-</div>
                         <div class="judul">Kerja per pekan</div>
                     </div>
                 </div>
                 <div class="ad-stat">
                     <div class="ad-ic amber"><?= ikon('jam') ?></div>
                     <div>
-                        <div class="nilai"><?= e(fmtJam($jmlHari * $menitSehari)) ?> jam</div>
+                        <div class="nilai" id="stJam">-</div>
                         <div class="judul">Total jam per pekan</div>
                     </div>
                 </div>
                 <div class="ad-stat">
                     <div class="ad-ic green"><?= ikon('cek') ?></div>
                     <div>
-                        <div class="nilai"><?= e($namaLibur) ?></div>
+                        <div class="nilai" id="stLibur">-</div>
                         <div class="judul">Hari libur</div>
                     </div>
                 </div>
@@ -203,46 +176,12 @@ $namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) 
 
                 <div class="ad-kartu-head">
                     <h2>Jadwal Pekan Ini</h2>
-                    <span class="ad-jumlah"><?= e($rentang) ?></span>
+                    <span class="ad-jumlah" id="rentang">memuat...</span>
                 </div>
 
                 <p class="ad-tip">Jadwal ini berulang setiap pekan. Kirim presensi di Dashboard pada hari kerja Anda.</p>
 
-                <div class="ad-pekan">
-                    <?php foreach ($namaHari as $no => $nama): ?>
-                        <?php
-                            $kerja = in_array($no, $jadwal['hari'], true);
-                            $ini   = ($no === $hariIni);
-                            $kelas = trim(($ini ? 'ini ' : '') . ($kerja ? '' : 'libur'));
-                        ?>
-                        <div class="ad-hr<?= $kelas ? ' ' . $kelas : '' ?>">
-
-                            <?php if ($ini): ?><span class="tag">Hari ini</span><?php endif; ?>
-
-                            <span class="nm"><?= e($nama) ?></span>
-                            <span class="tg"><?= e($tgl[$no]) ?></span>
-
-                            <?php if ($kerja): ?>
-                                <span class="jam"><?= e($jadwal['masuk']) ?> – <?= e($jadwal['pulang']) ?></span>
-                                <span class="dur"><?= e(fmtJam($menitSehari)) ?> jam</span>
-                            <?php else: ?>
-                                <span class="jam">Libur</span>
-                            <?php endif; ?>
-
-                            <?php if ($ini && $kerja): ?>
-                                <div class="pres">
-                                    <?php if ($presensiHariIni): ?>
-                                        <span class="ad-pil ok">Presensi <?= e($presensiHariIni['jam']) ?></span>
-                                    <?php else: ?>
-                                        <span class="ad-pil off">Belum presensi</span>
-                                        <a href="dashboard.php#presensi">Kirim presensi</a>
-                                    <?php endif; ?>
-                                </div>
-                            <?php endif; ?>
-
-                        </div>
-                    <?php endforeach; ?>
-                </div>
+                <div class="ad-pekan" id="pekan"></div>
 
                 <p class="ad-catatan">Ingin menukar hari atau mengubah jam kerja? Hubungi admin salon.</p>
 
@@ -256,6 +195,85 @@ $namaLibur = $hariLibur ? implode(', ', array_map(function ($h) use ($namaHari) 
 
 
 
+
+<script>
+(function () {
+    const $ = function (id) { return document.getElementById(id); };
+    let terakhir = "";
+
+    function el(tag, kelas, teks) {
+        const x = document.createElement(tag);
+        if (kelas) x.className = kelas;
+        if (teks !== undefined) x.textContent = teks;
+        return x;
+    }
+
+    function render(j) {
+        $("stHari").textContent = j.jml_hari + " hari";
+        $("stJam").textContent = j.total_jam + " jam";
+        $("stLibur").textContent = j.libur;
+        $("rentang").textContent = j.rentang;
+
+        const box = $("pekan");
+        box.innerHTML = "";
+
+        j.nama_hari.forEach(function (nama, k) {
+            const no = k + 1;
+            const kerja = j.hari.indexOf(no) !== -1;
+            const ini = no === j.hari_ini;
+            const kelas = ((ini ? "ini " : "") + (kerja ? "" : "libur")).trim();
+            const kartu = el("div", "ad-hr" + (kelas ? " " + kelas : ""));
+
+            if (ini) kartu.appendChild(el("span", "tag", "Hari ini"));
+            kartu.appendChild(el("span", "nm", nama));
+            kartu.appendChild(el("span", "tg", j.tgl[no]));
+
+            if (kerja) {
+                kartu.appendChild(el("span", "jam", j.masuk + " – " + j.pulang));
+                kartu.appendChild(el("span", "dur", j.jam_sehari + " jam"));
+            } else {
+                kartu.appendChild(el("span", "jam", "Libur"));
+            }
+
+            if (ini && kerja) {
+                const pres = el("div", "pres");
+                if (j.presensi) {
+                    pres.appendChild(el("span", "ad-pil ok", "Presensi " + j.presensi.jam));
+                } else if (j.status_hari_ini) {
+                    pres.appendChild(el("span", "ad-pil off", j.status_hari_ini.charAt(0).toUpperCase() + j.status_hari_ini.slice(1)));
+                } else {
+                    pres.appendChild(el("span", "ad-pil off", "Belum presensi"));
+                    const a = el("a", "", "Kirim presensi");
+                    a.href = "dashboard.php#presensi";
+                    pres.appendChild(a);
+                }
+                kartu.appendChild(pres);
+            }
+            box.appendChild(kartu);
+        });
+    }
+
+    /* REST: GET /api/jadwal?peran=pegawai (diperbarui tiap 5 detik: presensi langsung terlihat) */
+    function muat() {
+        fetch(new URL("../api/index.php/jadwal?peran=pegawai", location.href), { credentials: "same-origin" })
+            .then(function (r) {
+                if (r.status === 401) { window.location.href = "../login.php"; throw new Error("401"); }
+                return r.json();
+            })
+            .then(function (j) {
+                if (!j.ok) return;
+                const sidik = JSON.stringify(j);
+                if (sidik === terakhir) return;
+                terakhir = sidik;
+                render(j);
+            })
+            .catch(function () {});
+    }
+
+    muat();
+    setInterval(muat, 5000);
+})();
+</script>
 
     <!-- Script Interaktivitas Global Admin & Ripple Wave -->
     <script src="../admin/js/admin.js"></script>

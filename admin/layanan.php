@@ -1,10 +1,8 @@
 <?php
 /* =====================================================================
    RESERVIN — LAYANAN SALON ADMIN (admin/layanan.php)
-   Halaman daftar dan manajemen layanan (Creambath, Hair Spa, dll.)
-   Termasuk fitur modal Tambah Layanan, Edit, dan Hapus, serta
-   pengelolaan warna rambut untuk layanan pewarnaan (Kelola Warna) dan
-   pengelolaan model potongan untuk layanan Potong Rambut (Kelola Model).
+   Daftar & pengelolaan layanan salon dari database, termasuk Kelola Warna
+   (layanan pewarnaan) dan Kelola Model (layanan potong rambut).
    ===================================================================== */
 
 $page_title   = 'Layanan Salon';
@@ -12,35 +10,32 @@ $current_page = 'layanan.php';
 
 require_once __DIR__ . '/includes/init.php';
 
-/* ===== DATA CONTOH LAYANAN (Nantinya diganti dari database) ===== */
-/* [nama, harga, durasi (menit), keterangan] */
-$layanan = [
-    ['Creambath',     100000, 60,  'Perawatan rambut dan kulit kepala.'],
-    ['Hair Spa',      150000, 90,  'Perawatan rambut intensif.'],
-    ['Potong Rambut',  50000, 45,  'Potong rambut sesuai model pilihan.'],
-    ['Hair Coloring', 250000, 120, 'Pewarnaan rambut sesuai pilihan pelanggan.'],
-];
+/* ===== LAYANAN SALON INI ===== */
+$q = $pdo->prepare("SELECT * FROM layanan WHERE id_salon = ? ORDER BY id_layanan");
+$q->execute([$ID_SALON]);
+$layananDb = $q->fetchAll();
 
-/* ===== DATA CONTOH WARNA RAMBUT (Nantinya diganti dari database) ===== */
-/* nama, kode warna (hex), tersedia (true = tampil di booking customer) */
-$warna = [
-    ['nama' => 'Hitam',      'hex' => '#1c1512', 'tersedia' => true],
-    ['nama' => 'Dark Brown', 'hex' => '#3b2418', 'tersedia' => true],
-    ['nama' => 'Chestnut',   'hex' => '#8a4b2d', 'tersedia' => true],
-    ['nama' => 'Copper',     'hex' => '#c8753d', 'tersedia' => false],
-    ['nama' => 'Burgundy',   'hex' => '#6d1a36', 'tersedia' => true],
-    ['nama' => 'Ash Blonde', 'hex' => '#c9b79c', 'tersedia' => true],
-];
+/* [nama, harga, durasi (menit), keterangan, id] */
+$layanan = [];
+$warnaMap = [];
+$modelMap = [];
+foreach ($layananDb as $l) {
+    $id = (int)$l['id_layanan'];
+    $layanan[] = [$l['nama_layanan'], (int)$l['harga'], (int)($l['durasi_menit'] ?? 60), $l['deskripsi'] ?? '', $id];
 
-/* ===== DATA CONTOH MODEL POTONGAN (Nantinya diganti dari database) ===== */
-/* nama, gambar (lokasi file relatif dari folder admin/), tersedia (true = tampil di booking customer) */
-$model = [
-    ['nama' => 'Straight Blowout',    'gambar' => '../assets/images/model_1.jpg', 'tersedia' => true],
-    ['nama' => 'Soft Blowout',        'gambar' => '../assets/images/model_2.jpg', 'tersedia' => true],
-    ['nama' => 'Wavy Blowout',        'gambar' => '../assets/images/model_3.jpg', 'tersedia' => true],
-    ['nama' => 'Blowout with Layers', 'gambar' => '../assets/images/model_4.jpg', 'tersedia' => true],
-    ['nama' => '90s Blowout',         'gambar' => '../assets/images/model_5.jpg', 'tersedia' => false],
-];
+    $w = $pdo->prepare("SELECT nama_warna, kode_hex, tersedia FROM warna_rambut WHERE id_layanan = ? ORDER BY id_warna");
+    $w->execute([$id]);
+    $warnaMap[$id] = array_map(function ($r) {
+        return ['nama' => $r['nama_warna'], 'hex' => $r['kode_hex'] ?: '#999999', 'tersedia' => (bool)$r['tersedia']];
+    }, $w->fetchAll());
+
+    $m = $pdo->prepare("SELECT nama_model, gambar, tersedia FROM model_rambut WHERE id_layanan = ? ORDER BY id_model");
+    $m->execute([$id]);
+    $modelMap[$id] = array_map(function ($r) {
+        $path = (string)$r['gambar'];
+        return ['nama' => $r['nama_model'], 'path' => $path, 'gambar' => $path !== '' ? '../' . ltrim($path, '/') : '', 'tersedia' => (bool)$r['tersedia']];
+    }, $m->fetchAll());
+}
 
 // Muat kerangka header admin
 require_once __DIR__ . '/includes/header.php';
@@ -78,6 +73,9 @@ require_once __DIR__ . '/includes/header.php';
                 </tr>
             </thead>
             <tbody>
+                <?php if (!$layanan): ?>
+                    <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px 0">Belum ada layanan. Klik Tambah Layanan untuk menambahkan.</td></tr>
+                <?php endif; ?>
                 <?php foreach ($layanan as $i => $l): ?>
                     <tr>
                         <td><?= $i + 1 ?></td>
@@ -88,13 +86,14 @@ require_once __DIR__ . '/includes/header.php';
                         <td>
                             <div class="ad-aksi-sel">
                                 <button type="button" class="ad-mini btn-edit"
+                                    data-id="<?= (int)$l[4] ?>"
                                     data-nama="<?= e($l[0]) ?>"
                                     data-harga="<?= (int)$l[1] ?>"
                                     data-durasi="<?= (int)$l[2] ?>"
                                     data-ket="<?= e($l[3]) ?>">
                                     <?= ikon('edit') ?> Edit
                                 </button>
-                                <button type="button" class="ad-mini bahaya btn-hapus" data-nama="<?= e($l[0]) ?>">
+                                <button type="button" class="ad-mini bahaya btn-hapus" data-id="<?= (int)$l[4] ?>" data-nama="<?= e($l[0]) ?>">
                                     <?= ikon('hapus') ?> Hapus
                                 </button>
                             </div>
@@ -109,9 +108,7 @@ require_once __DIR__ . '/includes/header.php';
 <!-- MODAL TAMBAH / EDIT LAYANAN -->
 <?php require __DIR__ . '/modals/modal_layanan.php'; ?>
 
-<?php
-// Style panel Kelola Warna / Kelola Model + script khusus halaman layanan (modal buka, tutup, simpan, hapus, kelola warna, kelola model)
-$extra_js = '
+<?php ob_start(); ?>
 <style>
 /* ===== PANEL KELOLA WARNA (di dalam modal layanan) ===== */
 .ad-warna {
@@ -326,17 +323,15 @@ $extra_js = '
 (function () {
     const modal = document.getElementById("modal");
 
-    /* ===== DATA WARNA: salinan tersimpan + salinan yang sedang diedit ===== */
-    const WARNA_AWAL = ' . json_encode($warna, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';
-    let warnaTersimpan = salin(WARNA_AWAL);
-    let warnaKerja     = salin(WARNA_AWAL);
-
-    /* ===== DATA MODEL POTONGAN: salinan tersimpan + salinan yang sedang diedit ===== */
-    const MODEL_AWAL = ' . json_encode($model, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';
+    /* ===== DATA DARI DATABASE: warna & model per layanan ===== */
+    const WARNA_MAP = <?= json_encode((object)$warnaMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const MODEL_MAP = <?= json_encode((object)$modelMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const MAX_GAMBAR = 2 * 1024 * 1024; // 2 MB
-    let modelTersimpan = salin(MODEL_AWAL);
-    let modelKerja     = salin(MODEL_AWAL);
-    let fileModel      = null; // file gambar yang baru dipilih (untuk diunggah saat Simpan)
+
+    let idAktif    = 0;     // 0 = layanan baru
+    let warnaKerja = [];
+    let modelKerja = [];
+    let fileModel  = null;  // file gambar yang baru dipilih (diunggah saat Simpan)
 
     const panelModel = document.getElementById("panelModel");
     const listModel  = document.getElementById("listModel");
@@ -529,10 +524,10 @@ $extra_js = '
             return;
         }
 
-        // TODO: unggah fileModel ke server (folder assets/images/) saat Simpan, lalu simpan nama file-nya ke database
         modelKerja.push({
             nama: nama,
             gambar: URL.createObjectURL(fileModel),
+            path: "",
             tersedia: true,
             file: fileModel
         });
@@ -544,7 +539,7 @@ $extra_js = '
         const f = modelFile.files[0];
         if (!f) { fileModel = null; modelThumb.style.display = "none"; return; }
 
-        if (!f.type.startsWith("image/")) {
+        if (f.type !== "image/jpeg" && f.type !== "image/png") {
             alert("File harus berupa gambar (JPG atau PNG).");
             resetFormModel();
             return;
@@ -578,17 +573,18 @@ $extra_js = '
     inputNama.addEventListener("input", aturPanel);
 
     /* ===== MODAL LAYANAN ===== */
-    function buka(judul, nama, harga, durasi, ket) {
+    function buka(judul, id, nama, harga, durasi, ket) {
+        idAktif = id;
         document.getElementById("modalTitle").textContent = judul;
         inputNama.value = nama;
         document.getElementById("harga").value = harga;
         document.getElementById("durasi").value = durasi;
         document.getElementById("keterangan").value = ket;
 
-        // Mulai dari data warna yang sudah tersimpan (perubahan yang dibatalkan dibuang)
-        warnaKerja = salin(warnaTersimpan);
+        // Mulai dari data yang tersimpan di database (perubahan yang dibatalkan dibuang)
+        warnaKerja = salin(WARNA_MAP[id] || []);
+        modelKerja = salin(MODEL_MAP[id] || []);
         warnaNama.value = "";
-        modelKerja = salin(modelTersimpan);
         resetFormModel();
         aturPanel();
         renderWarna();
@@ -603,40 +599,74 @@ $extra_js = '
     }
 
     document.getElementById("btnTambah").addEventListener("click", function () {
-        buka("Tambah Layanan", "", "", "", "");
+        buka("Tambah Layanan", 0, "", "", "", "");
     });
 
     document.querySelectorAll(".btn-edit").forEach(function (b) {
         b.addEventListener("click", function () {
-            buka("Edit Layanan", b.dataset.nama, b.dataset.harga, b.dataset.durasi, b.dataset.ket);
+            buka("Edit Layanan", parseInt(b.dataset.id, 10), b.dataset.nama, b.dataset.harga, b.dataset.durasi, b.dataset.ket);
         });
     });
 
     document.querySelectorAll(".btn-hapus").forEach(function (b) {
         b.addEventListener("click", function () {
-            if (confirm("Hapus layanan " + b.dataset.nama + "?")) {
-                alert("Layanan " + b.dataset.nama + " berhasil dihapus.");
-            }
+            if (!confirm("Hapus layanan " + b.dataset.nama + "?")) return;
+
+            /* REST: DELETE /api/layanan/{id} */
+            fetch("../api/index.php/layanan/" + encodeURIComponent(b.dataset.id), { method: "DELETE", credentials: "same-origin" })
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (!j.ok) { alert(j.pesan || "Gagal menghapus."); return; }
+                    alert("Layanan " + b.dataset.nama + " berhasil dihapus.");
+                    location.reload();
+                })
+                .catch(function () { alert("Tidak dapat terhubung ke server."); });
         });
     });
 
     document.getElementById("btnSimpan").addEventListener("click", function () {
-        if (inputNama.value.trim() === "") {
-            alert("Nama layanan belum diisi.");
-            return;
+        const nama = inputNama.value.trim();
+        const harga = document.getElementById("harga").value;
+        const durasi = document.getElementById("durasi").value;
+
+        if (nama === "") { alert("Nama layanan belum diisi."); return; }
+        if (harga === "" || Number(harga) < 0) { alert("Harga belum diisi dengan benar."); return; }
+        if (durasi === "" || Number(durasi) <= 0) { alert("Durasi (menit) belum diisi dengan benar."); return; }
+
+        const f = new FormData();
+        f.append("nama", nama);
+        f.append("harga", String(harga).replace(/\D/g, ""));
+        f.append("durasi", String(durasi).replace(/\D/g, ""));
+        f.append("ket", document.getElementById("keterangan").value);
+
+        if (panelWarna.classList.contains("show")) {
+            f.append("warna", JSON.stringify(warnaKerja));
+        }
+        if (panelModel.classList.contains("show")) {
+            const daftar = modelKerja.map(function (m, i) {
+                const baris = { nama: m.nama, path: m.path || "", tersedia: m.tersedia, file: null };
+                if (m.file) {
+                    baris.file = "model_file_" + i;
+                    f.append("model_file_" + i, m.file);
+                }
+                return baris;
+            });
+            f.append("model", JSON.stringify(daftar));
         }
 
-        // TODO: kirim data layanan + daftar warna (warnaKerja) / daftar model (modelKerja) ke server / database
-        if (panelWarna.classList.contains("show")) {
-            warnaTersimpan = salin(warnaKerja);
-            alert("Data layanan dan warna berhasil disimpan.");
-        } else if (panelModel.classList.contains("show")) {
-            modelTersimpan = salin(modelKerja);
-            alert("Data layanan dan model potongan berhasil disimpan.");
-        } else {
-            alert("Data layanan berhasil disimpan.");
-        }
-        tutup();
+        /* REST: POST /api/layanan (baru) atau PUT /api/layanan/{id} (edit; multipart dikirim lewat POST + header override) */
+        fetch("../api/index.php/layanan" + (idAktif ? "/" + idAktif : ""), {
+            method: "POST", body: f, credentials: "same-origin",
+            headers: idAktif ? { "X-HTTP-Method-Override": "PUT" } : {}
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) { alert(j.pesan || "Gagal menyimpan."); return; }
+                alert("Data layanan berhasil disimpan.");
+                tutup();
+                location.reload();
+            })
+            .catch(function () { alert("Tidak dapat terhubung ke server."); });
     });
 
     document.getElementById("btnBatal").addEventListener("click", tutup);
@@ -651,8 +681,9 @@ $extra_js = '
     });
 })();
 </script>
-';
+<?php $extra_js = ob_get_clean(); ?>
 
+<?php
 // Muat kerangka footer admin
 require_once __DIR__ . '/includes/footer.php';
 ?>

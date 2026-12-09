@@ -12,9 +12,9 @@
    ===================================================================== */
 date_default_timezone_set('Asia/Jakarta');
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+// sesi khusus pegawai (terpisah dari customer/admin, lihat sesi.php di folder utama)
+require_once __DIR__ . '/../sesi.php';
+rsv_sesi('pegawai');
 
 /* koneksi: dukung koneksi.php di folder utama maupun di includes/ */
 $__koneksi = is_file(__DIR__ . '/../koneksi.php')
@@ -24,6 +24,9 @@ require_once $__koneksi;
 
 
 /* ---------- keluaran JSON & halaman berhenti ---------- */
+
+/* batas orang yang dilayani satu pegawai per hari (sama dengan customer/kuota di simpan_booking.php) */
+const PG_MAKS_ORANG = 7;
 
 function pg_json(array $data, int $kode = 200): void {
     http_response_code($kode);
@@ -202,7 +205,7 @@ function pg_status(string $statusReservasi, ?string $statusBayar): string {
  */
 function pg_ambil_pesanan(PDO $pdo, int $idPegawai): array {
     $q = $pdo->prepare(
-        "SELECT r.id_reservasi, r.tanggal_dibuat, r.status AS status_res,
+        "SELECT r.id_reservasi, " . (pg_punya_kolom($pdo, 'reservasi', 'no_urut') ? 'r.no_urut' : 'NULL AS no_urut') . ", r.tanggal_dibuat, r.status AS status_res,
                 u.nama AS nama_akun, u.no_hp,
                 t.*,
                 i.tanggal_terbit AS tgl_terbit,
@@ -229,7 +232,7 @@ function pg_ambil_pesanan(PDO $pdo, int $idPegawai): array {
         if (!isset($hasil[$id])) {
             $hasil[$id] = [
                 'id'          => $id,
-                'kode'        => sprintf('RSV-%03d', $id),
+                'kode'        => sprintf('RSV-%03d', (int)($r['no_urut'] ?? 0) ?: $id),
                 'dibuat'      => $r['tanggal_dibuat'],
                 'status_res'  => $r['status_res'],
                 'status_bayar'=> $r['status_bayar'] ?? 'menunggu',
@@ -312,6 +315,9 @@ function pg_untuk_kartu(array $daftar, array $PG): array {
             'telepon' => $p['telepon'],
             'salon'   => $PG['nama_salon'],
             'layanan' => $r['layanan'],
+            'jml_saya'  => count(array_filter($items, function ($x) { return $x['saya']; })),
+            'bagian'    => array_sum(array_map(function ($x) { return $x['saya'] ? $x['harga'] : 0; }, $items)),
+            'pelanggan_saya' => implode(', ', array_unique(array_map(function ($x) { return $x['nama']; }, array_filter($items, function ($x) { return $x['saya']; })))),
             'tanggal' => pg_tgl($r['awal']),
             'jam'     => pg_jam($r['awal']),
             'pegawai' => $PG['nama_pegawai'],
@@ -346,6 +352,11 @@ function pg_jadwal(array $PG): array {
     $hari = [1, 2, 3, 4, 5, 6];
     if (!empty($PG['hari_kerja'])) {
         $hari = array_values(array_filter(array_map('intval', explode(',', $PG['hari_kerja'])), function ($h) { return $h >= 1 && $h <= 7; }));
+    }
+    /* jadwal libur per bulan (menu Jadwal admin): bulan ini memakai jadwal bulanannya bila sudah diatur */
+    if (!empty($PG['id_pegawai']) && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO && is_file(__DIR__ . '/../tahanan.php')) {
+        require_once __DIR__ . '/../tahanan.php';
+        if (jadwal_bulanan_ada($GLOBALS['pdo'])) $hari = jadwal_hari_pekan($GLOBALS['pdo'], (int)$PG['id_pegawai'], $PG['hari_kerja'] ?? '');
     }
     return ['hari' => $hari, 'masuk' => $masuk, 'pulang' => $pulang];
 }

@@ -1,16 +1,17 @@
 <?php
 /* =====================================================================
-   RESERVIN — MODAL JADWAL (admin/modals/modal_jadwal.php)
-   Pop-up pengaturan jadwal kerja mingguan pegawai (hari & jam kerja).
+   RESERVIN — MODAL JAM MASUK (admin/modals/modal_jadwal.php)
+   Pop-up pengaturan jam masuk & jam pulang pegawai.
+   Hari libur diatur per bulan lewat kalender di halaman Jadwal.
    ===================================================================== */
 ?>
-<!-- ===== POP-UP ATUR / UBAH JADWAL ===== -->
+<!-- ===== POP-UP ATUR JAM MASUK ===== -->
 <div class="ad-modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
 
     <div class="ad-modal-box">
 
         <div class="ad-modal-head">
-            <h2 id="modalTitle">Atur Jadwal</h2>
+            <h2 id="modalTitle">Atur Jam Masuk</h2>
             <button type="button" class="ad-x" id="btnX" aria-label="Tutup"><?= ikon('tutup') ?></button>
         </div>
 
@@ -26,20 +27,6 @@
             </select>
         </div>
 
-        <div class="ad-field">
-            <span class="lbl" id="lblHari">Hari kerja</span>
-            <div class="ad-hari" role="group" aria-labelledby="lblHari">
-                <?php if (!empty($namaHari)): ?>
-                    <?php foreach ($namaHari as $no => $h): ?>
-                        <label>
-                            <input type="checkbox" name="hari" value="<?= $no ?>">
-                            <span><?= e($h) ?></span>
-                        </label>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            </div>
-        </div>
-
         <div class="ad-field-2">
             <div class="ad-field">
                 <label for="jamMasuk">Jam masuk</label>
@@ -52,7 +39,7 @@
             </div>
         </div>
 
-        <small class="bantu" style="color:var(--muted);font-size:12.5px">Jadwal berlaku setiap pekan sampai diubah lagi.</small>
+        <small class="bantu" style="color:var(--muted);font-size:12.5px">Jam kerja berlaku setiap hari kerja. Hari libur diatur di kalender Jadwal Libur Bulanan.</small>
 
         <div class="ad-modal-aksi">
             <button type="button" class="ad-btn kedua" id="btnBatal">Batal</button>
@@ -62,4 +49,3 @@
     </div>
 
 </div>
-

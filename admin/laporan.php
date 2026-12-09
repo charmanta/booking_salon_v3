@@ -1,12 +1,14 @@
 <?php
 /* =====================================================================
    RESERVIN — LAPORAN & TRANSAKSI ADMIN (admin/laporan.php)
-   Halaman laporan aktivitas salon:
-   - Filter periode bulan dan tahun
+   Data diambil lewat REST API: GET /api/laporan?bulan=&tahun=
+   (hanya salon milik admin yang login). Halaman:
+   - Filter periode bulan dan tahun (tanpa memuat ulang halaman)
    - Ringkasan omset & statistik booking
    - Grafik tren penghasilan 6 bulan terakhir
    - Rincian transaksi berdasarkan hari, layanan, pegawai, dan semua
    - Modal invoice & cetak dokumen
+   - Memperbarui diri sendiri bila ada data baru
    ===================================================================== */
 
 $page_title   = 'Laporan Salon';
@@ -14,275 +16,13 @@ $current_page = 'laporan.php';
 
 require_once __DIR__ . '/includes/init.php';
 
-$sekarang = time();
-$salon    = ['nama' => 'Luna Salon', 'kota' => 'Bandung'];
-
 $namaBulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
-/* Layanan: kode => [nama, harga] */
-$layanan = [
-    'creambath' => ['Creambath',     100000],
-    'hairspa'   => ['Hair Spa',      150000],
-    'potong'    => ['Potong Rambut',  50000],
-    'coloring'  => ['Hair Coloring', 250000],
-];
-
-/* Pegawai: id => nama, keahlian, layanan yang bisa dikerjakan */
-$pegawai = [
-    'p1' => ['nama' => 'Dewi Lestari',   'keahlian' => 'Hair Stylist',    'bisa' => ['creambath', 'hairspa', 'potong']],
-    'p2' => ['nama' => 'Andi Pratama',   'keahlian' => 'Barber',          'bisa' => ['potong']],
-    'p3' => ['nama' => 'Maya Putri',     'keahlian' => 'Facial & Beauty', 'bisa' => ['creambath', 'hairspa']],
-    'p4' => ['nama' => 'Rani Salsabila', 'keahlian' => 'Hair Coloring',   'bisa' => ['coloring']],
-];
-
-/* Generator data contoh transaksi (dapat diganti query database nanti) */
-$seed = 20261031;
-function acak($maks) {
-    global $seed;
-    $seed = ($seed * 48271) % 2147483647;
-    return ($seed >> 4) % $maks;
-}
-
-$poolNama    = ['Rina Anggraini', 'Budi Santoso', 'Sari Wulandari', 'Tika Maharani', 'Nadia Putri', 'Agus Setiawan', 'Lina Marlina', 'Fitri Handayani', 'Yoga Permana', 'Citra Dewanti'];
-$layananKode = array_keys($layanan);
-
-$bookings = [];
-$no = 1;
-foreach ([[2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11]] as $bt) {
-    $th   = $bt[0];
-    $bl   = $bt[1];
-    $jml  = 9 + acak(6);
-    $hariList = [];
-    for ($i = 0; $i < $jml; $i++) { 
-        $hariList[] = 1 + acak(28); 
-    }
-    sort($hariList);
-
-    foreach ($hariList as $d) {
-        $pemesan = $poolNama[acak(count($poolNama))];
-        $banyak  = acak(3) === 0 ? 2 : 1;
-        $jam     = 9 + acak(10);
-        $orang   = [];
-
-        for ($k = 0; $k < $banyak; $k++) {
-            $lk   = $layananKode[acak(count($layananKode))];
-            $pool = [];
-            foreach ($pegawai as $pid => $pg) { 
-                if (in_array($lk, $pg['bisa'], true)) $pool[] = $pid; 
-            }
-            $pid  = $pool[acak(count($pool))];
-            $nama = $k === 0 ? $pemesan : $poolNama[acak(count($poolNama))] . ' (Teman)';
-            $orang[] = [
-                'nama'    => $nama,
-                'layanan' => $lk,
-                'pegawai' => $pid,
-                'ts'      => mktime($jam + $k, 0, 0, $bl, $d, $th),
-                'harga'   => $layanan[$lk][1],
-            ];
-        }
-
-        $awal   = $orang[0]['ts'];
-        $dibuat = $awal - (1 + acak(5)) * 86400 - acak(8) * 3600;
-        $batal  = acak(12) === 0;
-
-        if ($awal < $sekarang) {
-            $bayar = acak(15) === 0 ? 'menunggu' : 'lunas';
-        } else {
-            $bayar = acak(3) === 0 ? 'menunggu' : 'lunas';
-        }
-
-        $bookings[] = [
-            'kode'    => 'RSV-' . str_pad($no++, 3, '0', STR_PAD_LEFT),
-            'pemesan' => $pemesan,
-            'dibuat'  => $dibuat,
-            'bayar'   => $bayar,
-            'batal'   => $batal,
-            'orang'   => $orang,
-        ];
-    }
-}
-
-/* ===== Filter Bulan & Tahun ===== */
+/* ===== Filter Bulan & Tahun (nilai awal untuk formulir) ===== */
 $bulanDipilih = isset($_GET['bulan']) ? (int)$_GET['bulan'] : (int)date('n');
 $tahunDipilih = isset($_GET['tahun']) ? (int)$_GET['tahun'] : (int)date('Y');
 if ($bulanDipilih < 1 || $bulanDipilih > 12) $bulanDipilih = (int)date('n');
 if (!in_array($tahunDipilih, [2025, 2026, 2027], true)) $tahunDipilih = (int)date('Y');
-
-$labelPeriode = $namaBulan[$bulanDipilih - 1] . ' ' . $tahunDipilih;
-$namaStatus   = ['akan' => 'Akan datang', 'selesai' => 'Selesai', 'dibatalkan' => 'Dibatalkan'];
-
-$items           = []; // satu baris = satu orang / satu layanan
-$dataInvoice     = [];
-$bookingBulanIni = 0;
-
-foreach ($bookings as $b) {
-    $awal  = $b['orang'][0]['ts'];
-    $akhir = $b['orang'][count($b['orang']) - 1]['ts'];
-
-    if ((int)date('n', $awal) !== $bulanDipilih || (int)date('Y', $awal) !== $tahunDipilih) continue;
-
-    if ($b['batal'])            $status = 'dibatalkan';
-    elseif ($akhir < $sekarang) $status = 'selesai';
-    else                        $status = 'akan';
-
-    if (!$b['batal']) $bookingBulanIni++;
-
-    $total   = 0;
-    $rincian = [];
-
-    foreach ($b['orang'] as $o) {
-        $namaPegawai = $pegawai[$o['pegawai']]['nama'];
-        $total += $o['harga'];
-
-        $items[] = [
-            'kode'    => $b['kode'],
-            'pemesan' => $b['pemesan'],
-            'ts'      => $o['ts'],
-            'nama'    => $o['nama'],
-            'lk'      => $o['layanan'],
-            'layanan' => $layanan[$o['layanan']][0],
-            'pid'     => $o['pegawai'],
-            'pegawai' => $namaPegawai,
-            'harga'   => $o['harga'],
-            'bayar'   => $b['bayar'],
-            'batal'   => $b['batal'],
-            'status'  => $status,
-        ];
-
-        $rincian[] = [
-            'nama'    => $o['nama'],
-            'layanan' => $layanan[$o['layanan']][0],
-            'pegawai' => $namaPegawai,
-            'waktu'   => tgl($o['ts']),
-            'harga'   => rupiah($o['harga']),
-        ];
-    }
-
-    $dataInvoice[$b['kode']] = [
-        'kode'    => $b['kode'],
-        'pemesan' => $b['pemesan'],
-        'salon'   => $salon['nama'],
-        'kota'    => $salon['kota'],
-        'dibuat'  => tgl($b['dibuat']),
-        'status'  => $namaStatus[$status],
-        'bayar'   => $b['batal'] ? 'batal' : $b['bayar'],
-        'items'   => $rincian,
-        'jumlah'  => count($b['orang']),
-        'total'   => rupiah($total),
-    ];
-}
-
-usort($items, function ($a, $b) { return $a['ts'] <=> $b['ts']; });
-
-/* ===== Hitung Ringkasan Statistik ===== */
-function hitungGrup($its) {
-    $jml = 0; $total = 0; $kodeSet = [];
-    foreach ($its as $i) {
-        if ($i['batal']) continue;
-        $jml++;
-        $kodeSet[$i['kode']] = true;
-        if ($i['bayar'] === 'lunas') $total += $i['harga'];
-    }
-    return ['jumlah' => $jml, 'booking' => count($kodeSet), 'total' => $total];
-}
-
-$totalPenghasilan = 0;
-$totalMenunggu    = 0;
-$perLayananJumlah = array_fill_keys($layananKode, 0);
-
-foreach ($items as $i) {
-    if ($i['batal']) continue;
-    if ($i['bayar'] === 'lunas') $totalPenghasilan += $i['harga'];
-    else                         $totalMenunggu    += $i['harga'];
-    $perLayananJumlah[$i['lk']]++;
-}
-
-$lkTerlaris = $layananKode[0];
-foreach ($perLayananJumlah as $k => $n) { 
-    if ($n > $perLayananJumlah[$lkTerlaris]) $lkTerlaris = $k; 
-}
-$adaData = count($items) > 0;
-
-/* Grafik 6 bulan terakhir */
-$grafik = [];
-$bulanSingkat = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-for ($m = 5; $m >= 0; $m--) {
-    $t   = mktime(0, 0, 0, $bulanDipilih - $m, 1, $tahunDipilih);
-    $bn  = (int)date('n', $t);
-    $th  = (int)date('Y', $t);
-    $sum = 0;
-    foreach ($bookings as $b) {
-        if ($b['batal'] || $b['bayar'] !== 'lunas') continue;
-        $aw = $b['orang'][0]['ts'];
-        if ((int)date('n', $aw) !== $bn || (int)date('Y', $aw) !== $th) continue;
-        foreach ($b['orang'] as $o) { $sum += $o['harga']; }
-    }
-    $grafik[] = [$bulanSingkat[$bn], $sum / 1000000];
-}
-$skala = 0.5;
-foreach ($grafik as $g) { if ($g[1] > $skala) $skala = $g[1]; }
-
-/* Pengelompokan Data */
-$grupHarian = [];
-foreach ($items as $i) { $grupHarian[date('Y-m-d', $i['ts'])][] = $i; }
-ksort($grupHarian);
-
-$grupLayanan = [];
-foreach ($layanan as $k => $l) { $grupLayanan[$k] = []; }
-foreach ($items as $i) { $grupLayanan[$i['lk']][] = $i; }
-
-$grupPegawai = [];
-foreach ($pegawai as $pid => $p) { $grupPegawai[$pid] = []; }
-foreach ($items as $i) { $grupPegawai[$i['pid']][] = $i; }
-uksort($grupPegawai, function ($a, $b) use ($grupPegawai) {
-    return hitungGrup($grupPegawai[$b])['total'] <=> hitungGrup($grupPegawai[$a])['total'];
-});
-
-/* Helper HTML Builder */
-function badgeBayar($it) {
-    if ($it['batal']) return '<span class="bd batal">Dibatalkan</span>';
-    return $it['bayar'] === 'lunas'
-        ? '<span class="bd lunas">Lunas</span>'
-        : '<span class="bd tunggu">Menunggu</span>';
-}
-
-function tabelItem(array $its) {
-    if (!$its) return '<div class="ad-kosong-grup">Belum ada transaksi.</div>';
-
-    $h  = '<div class="ad-tabel-box"><table class="ad-tabel"><thead><tr>';
-    $h .= '<th>Waktu</th><th>Kode</th><th>Pelanggan</th><th>Layanan</th><th>Pegawai</th><th class="kanan">Harga</th><th>Pembayaran</th><th></th>';
-    $h .= '</tr></thead><tbody>';
-
-    foreach ($its as $i) {
-        $h .= '<tr class="ad-row' . ($i['batal'] ? ' dibatal' : '') . '">';
-        $h .= '<td>' . e(tgl($i['ts'])) . '</td>';
-        $h .= '<td class="tebal">' . e($i['kode']) . '</td>';
-        $h .= '<td>' . e($i['nama']) . '</td>';
-        $h .= '<td>' . e($i['layanan']) . '</td>';
-        $h .= '<td>' . e($i['pegawai']) . '</td>';
-        $h .= '<td class="kanan tebal">' . e(rupiah($i['harga'])) . '</td>';
-        $h .= '<td>' . badgeBayar($i) . '</td>';
-        $h .= '<td class="kanan"><button type="button" class="ad-mini" data-invoice="' . e($i['kode']) . '">Invoice</button></td>';
-        $h .= '</tr>';
-    }
-
-    return $h . '</tbody></table></div>';
-}
-
-function grupHtml($judulHtml, $metaTeks, array $its, $tambahan = '') {
-    $s  = hitungGrup($its);
-    $h  = '<details class="ad-grup">';
-    $h .= '<summary>';
-    $h .= '<span class="g-nama">' . $judulHtml . '</span>';
-    $h .= '<span class="g-meta">' . e($metaTeks !== '' ? $metaTeks : $s['jumlah'] . ' layanan · ' . $s['booking'] . ' booking') . '</span>';
-    $h .= '<span class="g-total">' . e(rupiah($s['total'])) . '</span>';
-    $h .= '<span class="g-chev">' . ikon('turun') . '</span>';
-    $h .= '</summary>';
-    $h .= $tambahan;
-    $h .= tabelItem($its);
-    $h .= '</details>';
-    return $h;
-}
 
 // Muat kerangka header admin
 require_once __DIR__ . '/includes/header.php';
@@ -296,7 +36,7 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 
     <!-- FORM FILTER -->
-    <form class="ad-filter" method="get">
+    <form class="ad-filter" method="get" id="formFilter">
         <div class="ad-field">
             <label for="bulan">Bulan</label>
             <select id="bulan" name="bulan">
@@ -319,34 +59,34 @@ require_once __DIR__ . '/includes/header.php';
     </form>
 </div>
 
-<!-- KARTU STATISTIK RINGKASAN -->
+<!-- KARTU STATISTIK RINGKASAN (diisi dari API) -->
 <section class="ad-stats">
     <div class="ad-stat">
         <div class="ad-ic rose"><?= ikon('koin') ?></div>
         <div class="judul">Total Penghasilan</div>
-        <div class="nilai"><?= e(rupiah($totalPenghasilan)) ?></div>
-        <div class="info"><?= e($labelPeriode) ?> · sudah lunas</div>
+        <div class="nilai" id="stPenghasilan">-</div>
+        <div class="info"><span class="lblPeriode"></span> · sudah lunas</div>
     </div>
 
     <div class="ad-stat">
         <div class="ad-ic amber"><?= ikon('jam') ?></div>
         <div class="judul">Menunggu Verifikasi</div>
-        <div class="nilai"><?= e(rupiah($totalMenunggu)) ?></div>
+        <div class="nilai" id="stMenunggu">-</div>
         <div class="info">Belum dihitung sebagai penghasilan</div>
     </div>
 
     <div class="ad-stat">
         <div class="ad-ic green"><?= ikon('kalender') ?></div>
         <div class="judul">Total Booking</div>
-        <div class="nilai"><?= (int)$bookingBulanIni ?></div>
-        <div class="info"><?= e($labelPeriode) ?> · tanpa yang dibatalkan</div>
+        <div class="nilai" id="stBooking">-</div>
+        <div class="info"><span class="lblPeriode"></span> · tanpa yang dibatalkan</div>
     </div>
 
     <div class="ad-stat">
         <div class="ad-ic violet"><?= ikon('kilau') ?></div>
         <div class="judul">Layanan Terlaris</div>
-        <div class="nilai"><?= $adaData ? e($layanan[$lkTerlaris][0]) : '-' ?></div>
-        <div class="info"><?= (int)$perLayananJumlah[$lkTerlaris] ?> layanan dikerjakan</div>
+        <div class="nilai" id="stTerlaris">-</div>
+        <div class="info"><span id="stTerlarisN">0</span> layanan dikerjakan</div>
     </div>
 </section>
 
@@ -358,30 +98,21 @@ require_once __DIR__ . '/includes/header.php';
     </div>
     <p class="ad-sub">Perbandingan penghasilan salon (yang sudah lunas) setiap bulan.</p>
 
-    <div class="ad-grafik">
-        <?php foreach ($grafik as $i => $g): ?>
-            <div class="ad-kol<?= $i === count($grafik) - 1 ? ' sekarang' : '' ?>">
-                <div class="nilai-bar"><?= e(jt($g[1])) ?></div>
-                <div class="ad-area">
-                    <div class="ad-bar" style="height:<?= max(2, min(100, round(($g[1] / $skala) * 100))) ?>%" title="<?= e(jt($g[1])) ?>"></div>
-                </div>
-                <div class="bln"><?= e($g[0]) ?></div>
-            </div>
-        <?php endforeach; ?>
-    </div>
+    <div class="ad-grafik" id="grafik"></div>
 </section>
 
 <!-- DETAIL TRANSAKSI & TABEL -->
 <section class="ad-kartu">
     <div class="ad-kartu-head">
         <h2>Detail Transaksi</h2>
-        <span class="ad-lencana"><?= e($labelPeriode) ?></span>
+        <span class="ad-lencana lblPeriode"></span>
     </div>
     <p class="ad-sub">Lihat transaksi berdasarkan hari, layanan, atau pegawai. Klik tombol Invoice untuk membuka detail transaksi.</p>
 
-    <?php if (!$adaData): ?>
-        <div class="ad-kosong">Belum ada transaksi pada <?= e($labelPeriode) ?>.</div>
-    <?php else: ?>
+    <div class="ad-kosong" id="kosongData" style="display:none">Belum ada transaksi pada <span class="lblPeriode"></span>.</div>
+    <div class="ad-kosong" id="memuat">Memuat laporan…</div>
+
+    <div id="areaData" style="display:none">
 
         <div class="ad-tabs" id="tabs" role="tablist">
             <button type="button" class="ad-tab active" data-panel="harian" role="tab">Harian</button>
@@ -396,242 +127,340 @@ require_once __DIR__ . '/includes/header.php';
             <button type="button" class="ad-btn garis" id="tutupSemua">Tutup semua</button>
         </div>
 
-        <!-- PANEL HARIAN -->
-        <div class="ad-panel active" id="panel-harian">
-            <?php foreach ($grupHarian as $tanggal => $its): ?>
-                <?php
-                $tsHari = strtotime($tanggal);
-                $judul = e(tglHari($tsHari));
-                if (date('Y-m-d', $sekarang) === $tanggal) $judul .= '<span class="ad-juara">Hari ini</span>';
-                echo grupHtml($judul, '', $its);
-                ?>
-            <?php endforeach; ?>
-        </div>
-
-        <!-- PANEL PER LAYANAN -->
-        <div class="ad-panel" id="panel-layanan">
-            <?php foreach ($grupLayanan as $lk => $its): ?>
-                <?php
-                $judul = e($layanan[$lk][0]) . ' <span style="font-weight:400;color:#6b6470">· ' . e(rupiah($layanan[$lk][1])) . '</span>';
-                $perPeg = [];
-                foreach ($its as $i) { 
-                    if (!$i['batal']) $perPeg[$i['pegawai']] = ($perPeg[$i['pegawai']] ?? 0) + 1; 
-                }
-                arsort($perPeg);
-                $ringkas = '';
-                if ($perPeg) {
-                    $ringkas = '<div class="ad-ringkas"><i>Dikerjakan oleh:</i>';
-                    foreach ($perPeg as $nm => $n) { 
-                        $ringkas .= '<span>' . e($nm) . ' ×' . (int)$n . '</span>'; 
-                    }
-                    $ringkas .= '</div>';
-                }
-                echo grupHtml($judul, '', $its, $ringkas);
-                ?>
-            <?php endforeach; ?>
-
-            <?php $tl = hitungGrup($items); ?>
-            <div class="ad-jumlah"><span>Total (<?= (int)$tl['jumlah'] ?> layanan)</span><span><?= e(rupiah($tl['total'])) ?></span></div>
-        </div>
-
-        <!-- PANEL PER PEGAWAI -->
-        <div class="ad-panel" id="panel-pegawai">
-            <?php $urut = 0; foreach ($grupPegawai as $pid => $its): ?>
-                <?php
-                $p = $pegawai[$pid];
-                $s = hitungGrup($its);
-
-                $judul  = '<span class="ad-org"><span class="ad-ava">' . e(inisial($p['nama'])) . '</span><span><b>' . e($p['nama']) . '</b>';
-                if ($urut === 0 && $s['total'] > 0) $judul .= '<span class="ad-juara">Tertinggi</span>';
-                $judul .= '<small>' . e($p['keahlian']) . '</small></span></span>';
-
-                $perLay = [];
-                foreach ($its as $i) { 
-                    if (!$i['batal']) $perLay[$i['layanan']] = ($perLay[$i['layanan']] ?? 0) + 1; 
-                }
-                $ringkas = '';
-                if ($perLay) {
-                    $ringkas = '<div class="ad-ringkas"><i>Layanan:</i>';
-                    foreach ($perLay as $nm => $n) { 
-                        $ringkas .= '<span>' . e($nm) . ' ×' . (int)$n . '</span>'; 
-                    }
-                    $persen = $totalPenghasilan > 0 ? round($s['total'] / $totalPenghasilan * 100) : 0;
-                    $ringkas .= '<span><i>Kontribusi:</i> ' . (int)$persen . '%</span></div>';
-                }
-
-                echo grupHtml($judul, '', $its, $ringkas);
-                $urut++;
-                ?>
-            <?php endforeach; ?>
-
-            <div class="ad-jumlah"><span>Total (<?= (int)$tl['jumlah'] ?> layanan)</span><span><?= e(rupiah($tl['total'])) ?></span></div>
-        </div>
-
-        <!-- PANEL SEMUA TRANSAKSI -->
-        <div class="ad-panel" id="panel-semua">
-            <div class="ad-grup" style="padding:4px 8px 8px">
-                <?= tabelItem($items) ?>
-            </div>
-            <div class="ad-jumlah"><span>Total (<?= (int)$tl['jumlah'] ?> layanan)</span><span><?= e(rupiah($tl['total'])) ?></span></div>
-        </div>
+        <div class="ad-panel active" id="panel-harian"></div>
+        <div class="ad-panel" id="panel-layanan"></div>
+        <div class="ad-panel" id="panel-pegawai"></div>
+        <div class="ad-panel" id="panel-semua"></div>
 
         <div class="ad-kosong" id="kosongCari" style="display:none;margin-top:12px">Tidak ada transaksi yang cocok dengan pencarian.</div>
 
         <p class="ad-catatan">Total penghasilan hanya menghitung transaksi berstatus lunas. Transaksi yang dibatalkan tetap ditampilkan (dicoret) tetapi tidak dihitung.</p>
-
-    <?php endif; ?>
+    </div>
 </section>
 
 <!-- MODAL INVOICE -->
 <?php require __DIR__ . '/modals/modal_invoice.php'; ?>
 
 <?php
-// Script khusus halaman laporan (tabs, invoice modal, live search filter)
-$extra_js = '
+/* ikon SVG dari PHP dipakai ulang oleh JavaScript */
+$daftarIkon = ['turun' => ikon('turun')];
+
+$extra_js = '<script>const IKON = ' . json_encode($daftarIkon, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
+          . ';const NAMA_BULAN = ' . json_encode($namaBulan, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>' . <<<'JS'
 <script>
-/* Data invoice untuk pop-up */
-const INVOICE = ' . json_encode($dataInvoice, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';
-
-function buatEl(tag, kelas, teks) {
-    const x = document.createElement(tag);
-    if (kelas) x.className = kelas;
-    if (teks !== undefined) x.textContent = teks;
-    return x;
-}
-
-function bukaInvoice(kode) {
-    const d = INVOICE[kode];
-    if (!d) return;
-
-    const box = document.getElementById("invoiceIsi");
-    box.innerHTML = "";
-
-    const head = buatEl("div", "iv-head");
-    head.appendChild(buatEl("div", "iv-brand", "RESERVIN"));
-
-    const judul = buatEl("div", "iv-judul");
-    judul.appendChild(buatEl("b", "", "INVOICE"));
-    judul.appendChild(buatEl("span", "", "INV-" + d.kode));
-    head.appendChild(judul);
-    box.appendChild(head);
-
-    const meta = buatEl("div", "iv-meta");
-    function baris(label, nilai, badge) {
-        const w = buatEl("div");
-        w.appendChild(buatEl("small", "", label));
-        if (badge) {
-            w.appendChild(buatEl("span", "bd " + badge, nilai));
-        } else {
-            w.appendChild(document.createTextNode(nilai));
-        }
-        meta.appendChild(w);
-    }
-
-    baris("Kode booking", d.kode);
-    baris("Tanggal booking", d.dibuat);
-    baris("Pemesan", d.pemesan);
-    baris("Salon", d.salon + " · " + d.kota);
-    baris("Status booking", d.status);
-
-    if (d.bayar === "lunas")       baris("Status pembayaran", "Lunas", "lunas");
-    else if (d.bayar === "batal")  baris("Status pembayaran", "Dibatalkan", "batal");
-    else                           baris("Status pembayaran", "Menunggu verifikasi", "tunggu");
-
-    baris("Metode pembayaran", "Transfer bank (bayar penuh)");
-    box.appendChild(meta);
-
-    box.appendChild(buatEl("div", "iv-judul-bagian", "Rincian layanan"));
-
-    d.items.forEach(function (it) {
-        const row = buatEl("div", "iv-item");
-        const kiri = buatEl("div");
-        kiri.appendChild(buatEl("div", "nm", it.nama));
-        kiri.appendChild(buatEl("div", "sub", it.layanan + " · dilayani " + it.pegawai));
-        kiri.appendChild(buatEl("div", "sub", it.waktu));
-        row.appendChild(kiri);
-        row.appendChild(buatEl("div", "hg", it.harga));
-        box.appendChild(row);
-    });
-
-    const tot = buatEl("div", "iv-total");
-    tot.appendChild(buatEl("span", "", "Total" + (d.jumlah > 1 ? " (" + d.jumlah + " orang)" : "")));
-    tot.appendChild(buatEl("b", "", d.total));
-    box.appendChild(tot);
-
-    box.appendChild(buatEl("div", "iv-catatan", "Invoice ini dibuat otomatis oleh sistem Reservin."));
-
-    const aksi = buatEl("div", "iv-aksi");
-    const cetak = buatEl("button", "iv-btn", "Cetak / simpan PDF");
-    cetak.type = "button";
-    cetak.onclick = function () { window.print(); };
-    aksi.appendChild(cetak);
-
-    const tutup = buatEl("button", "iv-btn utama", "Tutup");
-    tutup.type = "button";
-    tutup.onclick = tutupInvoice;
-    aksi.appendChild(tutup);
-
-    box.appendChild(aksi);
-    document.getElementById("invoiceModal").classList.add("show");
-}
-
-function tutupInvoice() {
-    document.getElementById("invoiceModal").classList.remove("show");
-}
-
-document.getElementById("invoiceModal").addEventListener("click", function (e) {
-    if (e.target === this) tutupInvoice();
-});
-
-document.addEventListener("click", function (e) {
-    const tombol = e.target.closest("[data-invoice]");
-    if (tombol) bukaInvoice(tombol.dataset.invoice);
-});
-
-document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") tutupInvoice();
-});
-
-/* Tab & Live Filter */
 (function () {
-    const tabs = document.querySelectorAll(".ad-tab");
-    if (!tabs.length) return;
+    const HARI  = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+    const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    const NAMA_STATUS = { akan: "Akan datang", selesai: "Selesai", dibatalkan: "Dibatalkan" };
+    const $ = function (id) { return document.getElementById(id); };
 
-    function panelAktif() {
-        return document.querySelector(".ad-panel.active");
+    let D = null;              // data terakhir dari API
+    let INVOICE = {};
+    let terakhir = "";         // sidik data terakhir (agar tidak menggambar ulang tanpa perubahan)
+    let panelNama = "harian";  // tab aktif
+
+    /* ---------- pembantu format ---------- */
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function rupiah(n) { return "Rp" + Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+    function jt(v) { return "Rp" + (Math.round(v * 100) / 100).toString().replace(".", ",") + " jt"; }
+    function ts(teks) {
+        const m = String(teks || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+        return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() / 1000 : 0;
+    }
+    function tgl(detik) {
+        const d = new Date(detik * 1000);
+        return HARI[d.getDay()] + ", " + d.getDate() + " " + BULAN[d.getMonth()] + " " + d.getFullYear() + " · " + pad(d.getHours()) + "." + pad(d.getMinutes());
+    }
+    function tglHari(detik) {
+        const d = new Date(detik * 1000);
+        return HARI[d.getDay()] + ", " + d.getDate() + " " + BULAN[d.getMonth()] + " " + d.getFullYear();
+    }
+    function inisial(nama) {
+        const k = String(nama || "").trim().split(/\s+/);
+        if (!k[0]) return "AD";
+        let i = k[0].charAt(0).toUpperCase();
+        if (k.length > 1) i += k[k.length - 1].charAt(0).toUpperCase();
+        return i;
+    }
+    function tanggalKunci(detik) {
+        const d = new Date(detik * 1000);
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    }
+    function el(tag, kelas, teks) {
+        const x = document.createElement(tag);
+        if (kelas) x.className = kelas;
+        if (teks !== undefined) x.textContent = teks;
+        return x;
     }
 
-    function pilihTab(nama) {
-        tabs.forEach(function (t) { t.classList.toggle("active", t.dataset.panel === nama); });
-        document.querySelectorAll(".ad-panel").forEach(function (p) {
-            p.classList.toggle("active", p.id === "panel-" + nama);
+    /* ---------- hitungan ---------- */
+    function hitungGrup(its) {
+        let jml = 0, total = 0;
+        const kode = {};
+        its.forEach(function (i) {
+            if (i.batal) return;
+            jml++;
+            kode[i.kode] = true;
+            if (i.bayar === "lunas") total += i.harga;
         });
-        try { history.replaceState(null, "", "#" + nama); } catch (e) {}
+        return { jumlah: jml, booking: Object.keys(kode).length, total: total };
+    }
+
+    /* ---------- blok HTML ---------- */
+    function badgeBayar(it) {
+        if (it.batal) return el("span", "bd batal", "Dibatalkan");
+        return it.bayar === "lunas" ? el("span", "bd lunas", "Lunas") : el("span", "bd tunggu", "Menunggu");
+    }
+
+    function tabelItem(its) {
+        if (!its.length) return el("div", "ad-kosong-grup", "Belum ada transaksi.");
+
+        const box = el("div", "ad-tabel-box");
+        const tb = el("table", "ad-tabel");
+        const head = el("thead");
+        const trh = el("tr");
+        [["Waktu", ""], ["Kode", ""], ["Pelanggan", ""], ["Layanan", ""], ["Pegawai", ""], ["Harga", "kanan"], ["Pembayaran", ""], ["", ""]].forEach(function (h) {
+            trh.appendChild(el("th", h[1], h[0]));
+        });
+        head.appendChild(trh);
+        tb.appendChild(head);
+
+        const body = el("tbody");
+        its.forEach(function (i) {
+            const tr = el("tr", "ad-row" + (i.batal ? " dibatal" : ""));
+            tr.appendChild(el("td", "", tgl(i.ts)));
+            tr.appendChild(el("td", "tebal", i.kode));
+            tr.appendChild(el("td", "", i.nama));
+            tr.appendChild(el("td", "", i.layanan));
+            tr.appendChild(el("td", "", i.pegawai));
+            tr.appendChild(el("td", "kanan tebal", rupiah(i.harga)));
+            const tdb = el("td"); tdb.appendChild(badgeBayar(i)); tr.appendChild(tdb);
+            const tdi = el("td", "kanan");
+            const btn = el("button", "ad-mini", "Invoice");
+            btn.type = "button";
+            btn.dataset.invoice = i.kode;
+            tdi.appendChild(btn);
+            tr.appendChild(tdi);
+            body.appendChild(tr);
+        });
+        tb.appendChild(body);
+        box.appendChild(tb);
+        return box;
+    }
+
+    /* judul: string biasa atau fungsi yang mengisi node .g-nama */
+    function grup(kunci, isiJudul, its, tambahan) {
+        const s = hitungGrup(its);
+        const d = el("details", "ad-grup");
+        d.dataset.kunci = kunci;
+        const sum = el("summary");
+        const nama = el("span", "g-nama");
+        isiJudul(nama);
+        sum.appendChild(nama);
+        sum.appendChild(el("span", "g-meta", s.jumlah + " layanan · " + s.booking + " booking"));
+        sum.appendChild(el("span", "g-total", rupiah(s.total)));
+        const chev = el("span", "g-chev");
+        chev.innerHTML = IKON.turun || "";   // SVG dari server (aman)
+        sum.appendChild(chev);
+        d.appendChild(sum);
+        if (tambahan) d.appendChild(tambahan);
+        d.appendChild(tabelItem(its));
+        return d;
+    }
+
+    function ringkas(label, pasangan, akhiran) {
+        const w = el("div", "ad-ringkas");
+        w.appendChild(el("i", "", label));
+        pasangan.forEach(function (p) { w.appendChild(el("span", "", p[0] + " ×" + p[1])); });
+        if (akhiran) w.appendChild(akhiran);
+        return w;
+    }
+
+    function hitungPer(its, medan) {
+        const peta = {}, urut = [];
+        its.forEach(function (i) {
+            if (i.batal) return;
+            if (!(i[medan] in peta)) { peta[i[medan]] = 0; urut.push(i[medan]); }
+            peta[i[medan]]++;
+        });
+        return urut.map(function (k) { return [k, peta[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
+    }
+
+    function jumlahBaris(tl) {
+        const w = el("div", "ad-jumlah");
+        w.appendChild(el("span", "", "Total (" + tl.jumlah + " layanan)"));
+        w.appendChild(el("span", "", rupiah(tl.total)));
+        return w;
+    }
+
+    /* ---------- gambar semuanya ---------- */
+    function gambar(data) {
+        D = data;
+
+        const namaLay = {}, hargaLay = {}, namaPeg = {};
+        data.layanan.forEach(function (l) { namaLay[l.id] = l.nama; hargaLay[l.id] = l.harga; });
+        data.pegawai.forEach(function (p) { namaPeg[p.id] = p.nama; });
+
+        const items = data.items.map(function (i) {
+            return {
+                kode: i.kode, pemesan: i.pemesan, ts: ts(i.jadwal), nama: i.nama,
+                lk: i.id_layanan, layanan: namaLay[i.id_layanan] || "-",
+                pid: i.id_pegawai, pegawai: namaPeg[i.id_pegawai] || "-",
+                harga: i.harga, bayar: i.bayar, batal: i.batal, status: i.status
+            };
+        });
+        const adaData = items.length > 0;
+        const label = NAMA_BULAN[data.bulan - 1] + " " + data.tahun;
+
+        document.querySelectorAll(".lblPeriode").forEach(function (x) { x.textContent = label; });
+
+        // ----- ringkasan -----
+        let penghasilan = 0, menunggu = 0;
+        const perLay = {};
+        data.layanan.forEach(function (l) { perLay[l.id] = 0; });
+        items.forEach(function (i) {
+            if (i.batal) return;
+            if (i.bayar === "lunas") penghasilan += i.harga; else menunggu += i.harga;
+            perLay[i.lk] = (perLay[i.lk] || 0) + 1;
+        });
+        let terlaris = data.layanan.length ? data.layanan[0].id : null;
+        data.layanan.forEach(function (l) { if (perLay[l.id] > perLay[terlaris]) terlaris = l.id; });
+
+        $("stPenghasilan").textContent = rupiah(penghasilan);
+        $("stMenunggu").textContent = rupiah(menunggu);
+        $("stBooking").textContent = data.booking_bulan;
+        $("stTerlaris").textContent = (adaData && terlaris !== null) ? namaLay[terlaris] : "-";
+        $("stTerlarisN").textContent = perLay[terlaris] || 0;
+
+        // ----- grafik -----
+        let skala = 0.5;
+        data.grafik.forEach(function (g) { if (g.jumlah / 1000000 > skala) skala = g.jumlah / 1000000; });
+        const gr = $("grafik");
+        gr.innerHTML = "";
+        data.grafik.forEach(function (g, i) {
+            const v = g.jumlah / 1000000;
+            const kol = el("div", "ad-kol" + (i === data.grafik.length - 1 ? " sekarang" : ""));
+            kol.appendChild(el("div", "nilai-bar", jt(v)));
+            const area = el("div", "ad-area");
+            const bar = el("div", "ad-bar");
+            bar.style.height = Math.max(2, Math.min(100, Math.round((v / skala) * 100))) + "%";
+            bar.title = jt(v);
+            area.appendChild(bar);
+            kol.appendChild(area);
+            kol.appendChild(el("div", "bln", g.label));
+            gr.appendChild(kol);
+        });
+
+        // ----- data invoice -----
+        INVOICE = {};
+        Object.keys(data.invoice).forEach(function (kode) {
+            const v = data.invoice[kode];
+            const baris = items.filter(function (i) { return i.kode === kode; });
+            INVOICE[kode] = {
+                kode: kode, pemesan: v.pemesan, salon: data.salon.nama, kota: data.salon.kota,
+                dibuat: tgl(ts(v.dibuat)), status: NAMA_STATUS[v.status], bayar: v.bayar,
+                items: baris.map(function (i) { return { nama: i.nama, layanan: i.layanan, pegawai: i.pegawai, waktu: tgl(i.ts), harga: rupiah(i.harga) }; }),
+                jumlah: baris.length,
+                total: rupiah(baris.reduce(function (a, i) { return a + i.harga; }, 0))
+            };
+        });
+
+        $("memuat").style.display = "none";
+        $("kosongData").style.display = adaData ? "none" : "block";
+        $("areaData").style.display = adaData ? "" : "none";
+        if (!adaData) return;
+
+        // simpan keadaan: grup yang terbuka & posisi gulir
+        const terbuka = {};
+        document.querySelectorAll("details.ad-grup[open]").forEach(function (d) { terbuka[d.dataset.kunci] = true; });
+        const gulir = window.scrollY;
+
+        const tl = hitungGrup(items);
+
+        // harian
+        const harian = {};
+        items.forEach(function (i) { (harian[tanggalKunci(i.ts)] = harian[tanggalKunci(i.ts)] || []).push(i); });
+        const pHarian = $("panel-harian"); pHarian.innerHTML = "";
+        Object.keys(harian).sort().forEach(function (tg) {
+            const its = harian[tg];
+            pHarian.appendChild(grup("h:" + tg, function (n) {
+                n.appendChild(document.createTextNode(tglHari(ts(tg + " 00:00:00"))));
+                if (tg === data.hari_ini) n.appendChild(el("span", "ad-juara", "Hari ini"));
+            }, its));
+        });
+
+        // per layanan
+        const pLay = $("panel-layanan"); pLay.innerHTML = "";
+        data.layanan.forEach(function (l) {
+            const its = items.filter(function (i) { return i.lk === l.id; });
+            const per = hitungPer(its, "pegawai");
+            pLay.appendChild(grup("l:" + l.id, function (n) {
+                n.appendChild(document.createTextNode(l.nama + " "));
+                const sp = el("span", "", "· " + rupiah(l.harga));
+                sp.style.cssText = "font-weight:400;color:#6b6470";
+                n.appendChild(sp);
+            }, its, per.length ? ringkas("Dikerjakan oleh:", per) : null));
+        });
+        pLay.appendChild(jumlahBaris(tl));
+
+        // per pegawai (total tertinggi dulu)
+        const pPeg = $("panel-pegawai"); pPeg.innerHTML = "";
+        const gp = data.pegawai.map(function (p) {
+            const its = items.filter(function (i) { return i.pid === p.id; });
+            return { p: p, its: its, s: hitungGrup(its) };
+        }).sort(function (a, b) { return b.s.total - a.s.total; });
+        gp.forEach(function (g, urut) {
+            const per = hitungPer(g.its, "layanan");
+            let akhiran = null;
+            if (per.length) {
+                const persen = penghasilan > 0 ? Math.round(g.s.total / penghasilan * 100) : 0;
+                akhiran = el("span");
+                akhiran.appendChild(el("i", "", "Kontribusi:"));
+                akhiran.appendChild(document.createTextNode(" " + persen + "%"));
+            }
+            pPeg.appendChild(grup("p:" + g.p.id, function (n) {
+                const org = el("span", "ad-org");
+                org.appendChild(el("span", "ad-ava", inisial(g.p.nama)));
+                const kol = el("span");
+                kol.appendChild(el("b", "", g.p.nama));
+                if (urut === 0 && g.s.total > 0) kol.appendChild(el("span", "ad-juara", "Tertinggi"));
+                kol.appendChild(el("small", "", g.p.keahlian));
+                org.appendChild(kol);
+                n.appendChild(org);
+            }, g.its, per.length ? ringkas("Layanan:", per, akhiran) : null));
+        });
+        pPeg.appendChild(jumlahBaris(tl));
+
+        // semua
+        const pSemua = $("panel-semua"); pSemua.innerHTML = "";
+        const kotak = el("div", "ad-grup");
+        kotak.style.padding = "4px 8px 8px";
+        kotak.appendChild(tabelItem(items));
+        pSemua.appendChild(kotak);
+        pSemua.appendChild(jumlahBaris(tl));
+
+        // pulihkan keadaan
+        document.querySelectorAll("details.ad-grup").forEach(function (d) { if (terbuka[d.dataset.kunci]) d.open = true; });
+        pilihTab(panelNama, true);
+        window.scrollTo(0, gulir);
+    }
+
+    /* ---------- tab, pencarian, buka/tutup ---------- */
+    function panelAktif() { return document.querySelector(".ad-panel.active"); }
+
+    function pilihTab(nama, tanpaHash) {
+        panelNama = nama;
+        document.querySelectorAll(".ad-tab").forEach(function (t) { t.classList.toggle("active", t.dataset.panel === nama); });
+        document.querySelectorAll(".ad-panel").forEach(function (p) { p.classList.toggle("active", p.id === "panel-" + nama); });
+        if (!tanpaHash) { try { history.replaceState(null, "", location.search + "#" + nama); } catch (e) {} }
         saring();
     }
 
-    tabs.forEach(function (t) {
-        t.addEventListener("click", function () { pilihTab(t.dataset.panel); });
-    });
-
-    const btnBuka = document.getElementById("bukaSemua");
-    const btnTutup = document.getElementById("tutupSemua");
-    if (btnBuka) {
-        btnBuka.addEventListener("click", function () {
-            panelAktif().querySelectorAll("details").forEach(function (d) { d.open = true; });
-        });
-    }
-    if (btnTutup) {
-        btnTutup.addEventListener("click", function () {
-            panelAktif().querySelectorAll("details").forEach(function (d) { d.open = false; });
-        });
-    }
-
-    const cari = document.getElementById("cari");
     function saring() {
-        if (!cari) return;
-        const q = cari.value.trim().toLowerCase();
+        const cari = $("cari");
         const panel = panelAktif();
+        if (!cari || !panel) return;
+        const q = cari.value.trim().toLowerCase();
         let tampil = 0;
 
         panel.querySelectorAll(".ad-row").forEach(function (tr) {
@@ -642,36 +471,137 @@ document.addEventListener("keydown", function (e) {
 
         panel.querySelectorAll("details.ad-grup").forEach(function (d) {
             const ada = d.querySelectorAll(".ad-row").length > 0;
-            const cocokBaris = Array.prototype.some.call(
-                d.querySelectorAll(".ad-row"),
-                function (tr) { return tr.style.display !== "none"; }
-            );
-
-            if (q === "") {
-                d.style.display = "";
-            } else if (ada) {
-                d.style.display = cocokBaris ? "" : "none";
-                if (cocokBaris) d.open = true;
-            } else {
-                d.style.display = "none";
-            }
+            const cocokBaris = Array.prototype.some.call(d.querySelectorAll(".ad-row"), function (tr) { return tr.style.display !== "none"; });
+            if (q === "") d.style.display = "";
+            else if (ada) { d.style.display = cocokBaris ? "" : "none"; if (cocokBaris) d.open = true; }
+            else d.style.display = "none";
         });
 
-        const elKosong = document.getElementById("kosongCari");
-        if (elKosong) {
-            elKosong.style.display = (q !== "" && tampil === 0) ? "block" : "none";
-        }
+        const kosong = $("kosongCari");
+        if (kosong) kosong.style.display = (q !== "" && tampil === 0) ? "block" : "none";
     }
 
-    if (cari) {
-        cari.addEventListener("input", saring);
+    document.querySelectorAll(".ad-tab").forEach(function (t) {
+        t.addEventListener("click", function () { pilihTab(t.dataset.panel); });
+    });
+    $("bukaSemua").addEventListener("click", function () {
+        panelAktif().querySelectorAll("details").forEach(function (d) { d.open = true; });
+    });
+    $("tutupSemua").addEventListener("click", function () {
+        panelAktif().querySelectorAll("details").forEach(function (d) { d.open = false; });
+    });
+    $("cari").addEventListener("input", saring);
+
+    /* ---------- invoice ---------- */
+    function bukaInvoice(kode) {
+        const d = INVOICE[kode];
+        if (!d) return;
+
+        const box = $("invoiceIsi");
+        box.innerHTML = "";
+
+        const head = el("div", "iv-head");
+        head.appendChild(el("div", "iv-brand", "RESERVIN"));
+        const judul = el("div", "iv-judul");
+        judul.appendChild(el("b", "", "INVOICE"));
+        judul.appendChild(el("span", "", d.kode));
+        head.appendChild(judul);
+        box.appendChild(head);
+
+        const meta = el("div", "iv-meta");
+        function baris(label, nilai, badge) {
+            const w = el("div");
+            w.appendChild(el("small", "", label));
+            if (badge) w.appendChild(el("span", "bd " + badge, nilai));
+            else w.appendChild(document.createTextNode(nilai));
+            meta.appendChild(w);
+        }
+        baris("Kode booking", d.kode);
+        baris("Tanggal booking", d.dibuat);
+        baris("Pemesan", d.pemesan);
+        baris("Salon", d.salon + " · " + d.kota);
+        baris("Status booking", d.status);
+        if (d.bayar === "lunas")      baris("Status pembayaran", "Lunas", "lunas");
+        else if (d.bayar === "batal") baris("Status pembayaran", "Dibatalkan", "batal");
+        else                          baris("Status pembayaran", "Menunggu verifikasi", "tunggu");
+        baris("Metode pembayaran", "Transfer bank");
+        box.appendChild(meta);
+
+        box.appendChild(el("div", "iv-judul-bagian", "Rincian layanan"));
+        d.items.forEach(function (it) {
+            const row = el("div", "iv-item");
+            const kiri = el("div");
+            kiri.appendChild(el("div", "nm", it.nama));
+            kiri.appendChild(el("div", "sub", it.layanan + " · dilayani " + it.pegawai));
+            kiri.appendChild(el("div", "sub", it.waktu));
+            row.appendChild(kiri);
+            row.appendChild(el("div", "hg", it.harga));
+            box.appendChild(row);
+        });
+
+        const tot = el("div", "iv-total");
+        tot.appendChild(el("span", "", "Total" + (d.jumlah > 1 ? " (" + d.jumlah + " orang)" : "")));
+        tot.appendChild(el("b", "", d.total));
+        box.appendChild(tot);
+
+        box.appendChild(el("div", "iv-catatan", "Invoice ini dibuat otomatis oleh sistem Reservin."));
+
+        const aksi = el("div", "iv-aksi");
+        const cetak = el("button", "iv-btn", "Cetak / simpan PDF");
+        cetak.type = "button";
+        cetak.onclick = function () { window.print(); };
+        aksi.appendChild(cetak);
+        const tutup = el("button", "iv-btn utama", "Tutup");
+        tutup.type = "button";
+        tutup.onclick = tutupInvoice;
+        aksi.appendChild(tutup);
+        box.appendChild(aksi);
+
+        $("invoiceModal").classList.add("show");
     }
+    function tutupInvoice() { $("invoiceModal").classList.remove("show"); }
+
+    $("invoiceModal").addEventListener("click", function (e) { if (e.target === this) tutupInvoice(); });
+    document.addEventListener("click", function (e) {
+        const tombol = e.target.closest("[data-invoice]");
+        if (tombol) bukaInvoice(tombol.dataset.invoice);
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") tutupInvoice(); });
+
+    /* ---------- ambil data dari REST API ---------- */
+    function muat(paksa) {
+        const bulan = $("bulan").value, tahun = $("tahun").value;
+        const alamat = new URL("../api/index.php/laporan?bulan=" + encodeURIComponent(bulan) + "&tahun=" + encodeURIComponent(tahun) + "&_=" + Date.now(), location.href);
+        return fetch(alamat, { credentials: "same-origin" })
+            .then(function (r) { return r.json().then(function (j) { return { s: r.status, j: j }; }); })
+            .then(function (h) {
+                if (h.s === 401) { location.href = "../login.php"; return; }
+                if (!h.j.ok) { $("memuat").textContent = h.j.pesan || "Gagal memuat laporan."; return; }
+                const kunci = JSON.stringify([h.j.bulan, h.j.tahun, h.j.hari_ini, h.j.items, h.j.invoice, h.j.grafik, h.j.layanan, h.j.pegawai]);
+                if (!paksa && kunci === terakhir) return;
+                terakhir = kunci;
+                gambar(h.j);
+            })
+            .catch(function () { if (paksa) $("memuat").textContent = "Tidak dapat terhubung ke server."; });
+    }
+
+    // filter bulan/tahun: ambil ulang tanpa memuat ulang halaman
+    $("formFilter").addEventListener("submit", function (e) {
+        e.preventDefault();
+        try { history.replaceState(null, "", "?bulan=" + $("bulan").value + "&tahun=" + $("tahun").value + location.hash); } catch (x) {}
+        $("cari").value = "";
+        muat(true);
+    });
 
     const awal = (location.hash || "").replace("#", "");
-    if (["harian", "layanan", "pegawai", "semua"].indexOf(awal) !== -1) pilihTab(awal);
+    if (["harian", "layanan", "pegawai", "semua"].indexOf(awal) !== -1) panelNama = awal;
+
+    muat(true);
+    setInterval(function () { if (!document.hidden) muat(false); }, 5000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) muat(false); });
 })();
 </script>
-';
+JS;
 
 // Muat kerangka footer admin
 require_once __DIR__ . '/includes/footer.php';

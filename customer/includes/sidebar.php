@@ -51,7 +51,8 @@ $halamanAktif = $current_page ?? basename(parse_url($_SERVER['SCRIPT_NAME'] ?? '
             </div>
         </div>
 
-        <a href="../login.php" class="cm-link">
+        <!-- Keluar: logout.php memanggil REST API DELETE /api/sesi -->
+        <a href="../logout.php?peran=pelanggan" class="cm-link">
             <?= cm_ikon('logout') ?>
             Keluar
         </a>
@@ -61,4 +62,3 @@ $halamanAktif = $current_page ?? basename(parse_url($_SERVER['SCRIPT_NAME'] ?? '
 
 <!-- OVERLAY LATAR GELAP -->
 <div class="cm-overlay" id="cmOverlay"></div>
-

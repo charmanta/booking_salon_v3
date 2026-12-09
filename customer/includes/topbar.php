@@ -13,7 +13,7 @@ $halamanAktif = $current_page ?? basename(parse_url($_SERVER['SCRIPT_NAME'] ?? '
         <a href="pilih_salon.php" class="<?= in_array($halamanAktif, ['pilih_salon.php', 'booking.php'], true) ? 'active' : '' ?>">Reservasi</a>
         <a href="riwayat.php" class="<?= ($halamanAktif === 'riwayat.php') ? 'active' : '' ?>">Riwayat</a>
         <a href="#" class="open-chatbot">Tanya AI</a>
-        <a href="../login.php">Keluar</a>
+        <a href="../logout.php?peran=pelanggan">Keluar</a>
     </nav>
 
     <a class="brand" href="dashboard.php" aria-label="Reservin">
@@ -33,4 +33,3 @@ $halamanAktif = $current_page ?? basename(parse_url($_SERVER['SCRIPT_NAME'] ?? '
     </div>
 
 </header>
-

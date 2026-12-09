@@ -80,7 +80,7 @@
                 </div>
                 <div class="ad-field">
                     <label for="modelFile">Gambar contoh (JPG / PNG, maks. 2 MB)</label>
-                    <input type="file" id="modelFile" accept="image/*">
+                    <input type="file" id="modelFile" accept="image/jpeg,image/png">
                 </div>
                 <img class="ad-model-pratinjau" id="modelPratinjau" alt="Pratinjau gambar model">
                 <button type="button" class="ad-btn kedua" id="btnTambahModel">+ Tambah</button>

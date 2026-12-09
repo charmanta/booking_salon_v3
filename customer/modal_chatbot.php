@@ -135,13 +135,16 @@
         input.value = '';
         var loading = addMsg('Sedang mengetik...', 'bot');
         try {
-            var res  = await fetch('chatbot_api.php', {
+            /* REST: POST /api/chat (key Groq tersimpan di server, tidak ada di halaman ini) */
+            var res  = await fetch(new URL('../api/index.php/chat', location.href), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: text })
+                body: JSON.stringify({ message: text }),
+                credentials: 'same-origin'
             });
             var data = await res.json();
-            loading.textContent = data.reply || 'Maaf, terjadi kesalahan.';
+            if (res.status === 401) { loading.textContent = 'Sesi login habis. Silakan login ulang.'; return; }
+            loading.textContent = data.reply || data.pesan || 'Maaf, terjadi kesalahan.';
         } catch (err) {
             loading.textContent = 'Gagal terhubung ke server.';
         }

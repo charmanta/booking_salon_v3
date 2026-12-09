@@ -1,47 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/koneksi.php'; // koneksi database ($pdo)
-
-$error = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nama     = trim($_POST['nama'] ?? '');
-    $hp       = trim($_POST['hp'] ?? '');
-    $email    = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
-    $konfirm  = $_POST['konfirmasi'] ?? '';
-
-    if ($nama === '' || $hp === '' || $email === '' || $password === '') {
-        $error = 'Semua kolom wajib diisi.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = 'Format email tidak valid.';
-    } elseif (strlen($password) < 6) {
-        $error = 'Password minimal 6 karakter.';
-    } elseif ($password !== $konfirm) {
-        $error = 'Konfirmasi password tidak sama.';
-    } else {
-        // cek email belum dipakai
-        $cek = $pdo->prepare("SELECT 1 FROM user WHERE email = ?");
-        $cek->execute([$email]);
-
-        if ($cek->fetch()) {
-            $error = 'Email sudah terdaftar.';
-        } else {
-            try {
-                // password polos untuk tahap belajar; nanti ganti password_hash()
-                $pdo->prepare(
-                    "INSERT INTO user (nama, email, password, no_hp, role)
-                     VALUES (?, ?, ?, ?, 'customer')"
-                )->execute([$nama, $email, $password, $hp]);
-
-                header('Location: login.php?registered=1');
-                exit;
-            } catch (PDOException $ex) {
-                $error = 'Pendaftaran gagal, coba lagi.';
-            }
-        }
-    }
-}
+/* Registrasi.php: formulir saja. Penyimpanan dilakukan REST API: POST /api/daftar (api/index.php) */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -78,22 +36,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <h1>Registrasi</h1>
         <p class="lead">Isi data pelangganmu di Reservin.</p>
 
-        <form method="post" action="registrasi.php">
-            <?php if ($error): ?>
-                <div class="alert-error"><?= htmlspecialchars($error) ?></div>
-            <?php endif; ?>
+        <form id="formReg" novalidate>
+            <div class="alert-error" id="pesan" style="display:none"></div>
 
             <div class="field">
                 <label for="nama">Nama Lengkap</label>
-                <input type="text" id="nama" name="nama" placeholder="Masukkan nama lengkap" value="<?= htmlspecialchars($_POST['nama'] ?? '') ?>" required>
+                <input type="text" id="nama" name="nama" placeholder="Masukkan nama lengkap" required>
             </div>
             <div class="field">
                 <label for="hp">No. HP</label>
-                <input type="tel" id="hp" name="hp" placeholder="Masukkan nomor HP" value="<?= htmlspecialchars($_POST['hp'] ?? '') ?>" required>
+                <input type="tel" id="hp" name="hp" placeholder="Masukkan nomor HP" required>
             </div>
             <div class="field">
                 <label for="email">Email</label>
-                <input type="email" id="email" name="email" placeholder="Email untuk masuk" value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" required>
+                <input type="email" id="email" name="email" placeholder="Email untuk masuk" required>
             </div>
             <div class="field">
                 <label for="password">Password</label>
@@ -104,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input type="password" id="konfirmasi" name="konfirmasi" placeholder="Ulangi password" required>
             </div>
 
-            <button type="submit" class="btn-block">Daftar</button>
+            <button type="submit" class="btn-block" id="btnDaftar">Daftar</button>
         </form>
 
         <div class="form-links">
@@ -113,6 +69,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </section>
 
 </main>
+
+<script>
+window.addEventListener("error", function (e) {
+    const p = document.getElementById("pesan");
+    if (p) { p.textContent = "Error JavaScript: " + e.message; p.style.display = "block"; }
+});
+/* REST: POST /api/daftar -> membuat akun customer di database */
+document.getElementById("formReg").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const pesan = document.getElementById("pesan"), btn = document.getElementById("btnDaftar");
+    function salah(t) { pesan.textContent = t; pesan.style.display = "block"; btn.disabled = false; }
+    pesan.style.display = "none";
+    const v = function (id) { return document.getElementById(id).value; };
+    const data = { nama: v("nama").trim(), hp: v("hp").trim(), email: v("email").trim(), password: v("password"), konfirmasi: v("konfirmasi") };
+    if (!data.nama || !data.hp || !data.email || !data.password) { salah("Semua kolom wajib diisi."); return; }
+    if (data.password !== data.konfirmasi) { salah("Konfirmasi password tidak sama."); return; }
+    btn.disabled = true;
+    fetch("api/index.php/daftar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data), credentials: "same-origin"
+    })
+        .then(function (r) {
+            return r.text().then(function (teks) {
+                let j = null;
+                try { j = JSON.parse(teks); } catch (x) {}
+                if (!j) { salah("Server membalas HTTP " + r.status + " (bukan JSON). Pastikan folder api/ dan file api/index.php terbaru sudah terpasang. Awal balasan: " + teks.replace(/<[^>]*>/g, " ").trim().slice(0, 120)); return; }
+                if (!j.ok) { salah(j.pesan || "Gagal (HTTP " + r.status + ")."); return; }
+                window.location.href = j.redirect;
+            });
+        })
+        .catch(function (err) { salah("Tidak dapat terhubung ke server: " + err.message); });
+});
+</script>
 
 <script>
 document.querySelectorAll('input[type="password"]').forEach(function (input) {

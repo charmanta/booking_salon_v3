@@ -20,6 +20,29 @@ if (pg_presensi_hari_ini($pdo, $ID_PEGAWAI)) {
     pg_json(['ok' => false, 'pesan' => 'Presensi hari ini sudah terkirim.'], 409);
 }
 
+/* izin / sakit: tanpa foto, jam_masuk dikosongkan, status dicatat di status_hadir */
+$status = strtolower(trim((string)($_POST['status'] ?? 'hadir')));
+if ($status === 'izin' || $status === 'sakit') {
+    if (!pg_punya_kolom($pdo, 'presensi', 'status_hadir')) {
+        pg_json(['ok' => false, 'pesan' => 'Kolom status_hadir belum ada di tabel presensi. Hubungi admin.'], 500);
+    }
+    $ada = $pdo->prepare("SELECT COUNT(*) FROM presensi WHERE id_pegawai = ? AND tanggal = ?");
+    $ada->execute([$ID_PEGAWAI, date('Y-m-d')]);
+    if ((int)$ada->fetchColumn()) {
+        pg_json(['ok' => false, 'pesan' => 'Status hari ini sudah tercatat.'], 409);
+    }
+    try {
+        $pdo->prepare("INSERT INTO presensi (id_pegawai, tanggal, jam_masuk, status_hadir) VALUES (?, ?, NULL, ?)")
+            ->execute([$ID_PEGAWAI, date('Y-m-d'), $status]);
+    } catch (PDOException $ex) {
+        pg_json(['ok' => false, 'pesan' => 'Gagal mencatat status.'], 500);
+    }
+    pg_json(['ok' => true, 'status' => $status]);
+}
+if ($status !== 'hadir' && $status !== '') {
+    pg_json(['ok' => false, 'pesan' => 'Status tidak dikenal.'], 422);
+}
+
 $f = $_FILES['foto'] ?? null;
 if (!$f || $f['error'] !== UPLOAD_ERR_OK) {
     pg_json(['ok' => false, 'pesan' => 'Foto belum terunggah. Coba lagi.'], 422);
@@ -30,9 +53,9 @@ if ($f['size'] > 5 * 1024 * 1024) {
 
 /* cek jenis berkas dari isinya, bukan dari nama */
 $info  = @getimagesize($f['tmp_name']);
-$jenis = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'];
+$jenis = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png'];
 if (!$info || !isset($jenis[$info[2]])) {
-    pg_json(['ok' => false, 'pesan' => 'Format foto harus JPG, PNG, atau WEBP.'], 422);
+    pg_json(['ok' => false, 'pesan' => 'Format foto harus JPG atau PNG.'], 422);
 }
 
 $folder = __DIR__ . '/../uploads/presensi';

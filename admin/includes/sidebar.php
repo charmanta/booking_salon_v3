@@ -36,7 +36,8 @@ $halamanSekarang = $current_page ?? basename($_SERVER['PHP_SELF']);
             </div>
         </div>
 
-        <a href="../login.php" class="ad-link">
+        <!-- Logout: logout.php memanggil REST API DELETE /api/sesi -->
+        <a href="../logout.php?peran=admin" class="ad-link">
             <?= ikon('logout') ?>
             Logout
         </a>

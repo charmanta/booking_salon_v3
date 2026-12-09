@@ -40,10 +40,9 @@
 
         <div class="ad-dd" id="userMenu">
             <a href="profil.php"><?= ikon('user') ?> Profil</a>
-            <a href="../login.php"><?= ikon('logout') ?> Logout</a>
+            <a href="../logout.php?peran=admin"><?= ikon('logout') ?> Logout</a>
         </div>
 
     </div>
 
 </header>
-

@@ -37,35 +37,7 @@ $menu = [
     ['profil.php',           'Profil',           'user',     false],
 ];
 
-$salon = $pegawai['salon'];
-
-/*
- * Reservasi yang sudah dikonfirmasi (pembayaran lunas) milik pegawai ini.
- * status_res: 'dikonfirmasi' = siap dilayani, invoice belum dicetak
- *             'selesai'      = invoice sudah dicetak
- */
-$reservasi = [];
-foreach (pg_ambil_pesanan($pdo, $ID_PEGAWAI) as $p) {
-    if (!in_array($p['status_res'], ['dikonfirmasi', 'selesai'], true)) continue;
-    $r = pg_ringkas($p);
-    $item = [];
-    foreach ($p['items'] as $it) {
-        $item[] = [$it['nama'], $it['layanan'], $it['pegawai'], $it['jadwal'], $it['harga']];
-    }
-    $reservasi[] = [
-        'id'        => $p['id'],
-        'kode'      => $p['kode'],
-        'pelanggan' => $p['nama'],
-        'telepon'   => $p['telepon'],
-        'dibuat'    => $p['dibuat'],
-        'status'    => $p['status_res'],
-        'terbit'    => $p['tgl_terbit'],
-        'item'      => $item,
-        'total'     => $p['total'],
-        'jadwal'    => $r['awal'],
-    ];
-}
-usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']); });
+/* daftar reservasi & isi invoice diambil JavaScript lewat GET /api/pesanan?tampil=reservasi */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -134,7 +106,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                 </div>
             </div>
 
-            <a href="../login.php" class="ad-link">
+            <a href="../logout.php?peran=pegawai" class="ad-link">
                 <?= ikon('logout') ?>
                 Logout
             </a>
@@ -183,7 +155,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
 
                 <div class="ad-dd" id="userMenu">
                     <a href="profil.php"><?= ikon('user') ?> Profil</a>
-                    <a href="../login.php"><?= ikon('logout') ?> Logout</a>
+                    <a href="../logout.php?peran=pegawai"><?= ikon('logout') ?> Logout</a>
                 </div>
 
             </div>
@@ -203,7 +175,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
 
                 <div class="ad-kartu-head">
                     <h2>Reservasi Dikonfirmasi</h2>
-                    <span class="ad-jumlah" id="jumlah"><?= count($reservasi) ?> reservasi</span>
+                    <span class="ad-jumlah" id="jumlah">memuat...</span>
                 </div>
 
                 <!-- FILTER -->
@@ -211,8 +183,8 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                 <div class="ad-filter">
 
                     <div class="ad-field" style="flex-basis:260px">
-                        <label for="cariNama">Cari pelanggan atau kode</label>
-                        <input type="text" id="cariNama" placeholder="Contoh: Rina atau RSV-004">
+                        <label for="cariNama">Cari pelanggan, kode, atau layanan</label>
+                        <input type="text" id="cariNama" placeholder="Nama, kode, atau layanan">
                     </div>
 
                     <div class="ad-field">
@@ -249,33 +221,7 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
                                 <th>Aksi</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            <?php foreach ($reservasi as $r): ?>
-                                <?php
-                                    $layananList = array_map(function ($it) { return $it[1]; }, $r['item']);
-                                    $orang = count($r['item']);
-                                ?>
-                                <tr class="baris"
-                                    data-cari="<?= e(mb_strtolower($r['pelanggan'] . ' ' . $r['kode'])) ?>"
-                                    data-tanggal="<?= e(date('Y-m-d', strtotime($r['jadwal']))) ?>"
-                                    data-bayar="<?= e($r['status']) ?>" data-id="<?= (int)$r['id'] ?>">
-                                    <td class="kode"><?= e($r['kode']) ?></td>
-                                    <td>
-                                        <?= e($r['pelanggan']) ?>
-                                        <?php if ($orang > 1): ?><small>· <?= $orang ?> orang</small><?php endif; ?>
-                                    </td>
-                                    <td><?= e(implode(' + ', $layananList)) ?></td>
-                                    <td><?= e(tglSingkat($r['jadwal'])) ?></td>
-                                    <td><?= e(date('H:i', strtotime($r['jadwal']))) ?></td>
-                                    <td>
-                                        <span class="ad-pil <?= $r['status'] === 'selesai' ? 'ok' : 'dp' ?> st-baris"><?= $r['status'] === 'selesai' ? 'Selesai' : 'Siap dilayani' ?></span>
-                                    </td>
-                                    <td>
-                                        <button type="button" class="ad-mini btn-detail" data-invoice="inv-<?= e($r['kode']) ?>" data-id="<?= (int)$r['id'] ?>">Detail</button>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
+                        <tbody id="isiTabel"></tbody>
                     </table>
 
                     <div class="ad-kosong" id="dataKosong">Reservasi tidak ditemukan.</div>
@@ -297,81 +243,8 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
 
             <button type="button" class="ad-x ad-noprint" id="btnX" aria-label="Tutup"><?= ikon('tutup') ?></button>
 
-            <?php foreach ($reservasi as $r): ?>
-                <div class="ad-inv" id="inv-<?= e($r['kode']) ?>" data-id="<?= (int)$r['id'] ?>" hidden>
-
-                    <div class="inv-kop">
-                        <div class="inv-merk">
-                            <b>RESERVIN</b>
-                            <small>Salon Booking</small>
-                        </div>
-                        <div class="inv-judul">
-                            <span>INVOICE</span>
-                            <b><?= e($r['kode']) ?></b>
-                        </div>
-                    </div>
-
-                    <div class="inv-grid">
-                        <div>
-                            <small>Kode Booking</small>
-                            <b><?= e($r['kode']) ?></b>
-                        </div>
-                        <div>
-                            <small>Tanggal Booking</small>
-                            <b><?= e(tglLengkap($r['dibuat'])) ?> · <?= e(date('H.i', strtotime($r['dibuat']))) ?></b>
-                        </div>
-                        <div>
-                            <small>Pelanggan</small>
-                            <b><?= e($r['pelanggan']) ?></b>
-                        </div>
-                        <div>
-                            <small>No. Telepon</small>
-                            <b><?= e($r['telepon']) ?></b>
-                        </div>
-                        <div>
-                            <small>Salon</small>
-                            <b><?= e($salon) ?></b>
-                        </div>
-                        <div>
-                            <small>Status Booking</small>
-                            <b class="st-booking"><?= $r['status'] === 'selesai' ? 'Selesai' : 'Dikonfirmasi' ?></b>
-                        </div>
-                        <div>
-                            <small>Status Pembayaran</small>
-                            <span class="ad-pil ok">Lunas</span>
-                        </div>
-                        <div>
-                            <small>Metode Pembayaran</small>
-                            <b>Transfer bank</b>
-                        </div>
-                        <div>
-                            <small>Tanggal Terbit</small>
-                            <b class="tgl-terbit"><?= $r['terbit'] ? e(tglLengkap($r['terbit']) . ' · ' . date('H.i', strtotime($r['terbit']))) : 'Terbit saat dicetak' ?></b>
-                        </div>
-                    </div>
-
-                    <h3 class="inv-sub">Rincian Layanan</h3>
-
-                    <?php foreach ($r['item'] as $it): ?>
-                        <div class="inv-item">
-                            <div>
-                                <h4><?= e($it[0]) ?></h4>
-                                <p><?= e($it[1]) ?> · dilayani <?= e($it[2]) ?></p>
-                                <p class="waktu"><?= e(tglLengkap($it[3])) ?> · <?= e(date('H.i', strtotime($it[3]))) ?></p>
-                            </div>
-                            <div class="harga"><?= e(rupiah($it[4])) ?></div>
-                        </div>
-                    <?php endforeach; ?>
-
-                    <div class="inv-baris total">
-                        <span>TOTAL (<?= count($r['item']) ?> ORANG)</span>
-                        <span><?= e(rupiah($r['total'])) ?></span>
-                    </div>
-
-                    <p class="inv-catatan">Invoice ini dibuat otomatis oleh sistem Reservin.</p>
-
-                </div>
-            <?php endforeach; ?>
+            <!-- isi invoice tiap reservasi dibuat JavaScript -->
+            <div id="kontenInvoice"></div>
 
             <div class="inv-aksi ad-noprint">
                 <button type="button" class="ad-btn kedua" id="btnCetak"><?= ikon('cetak') ?> Cetak / Simpan PDF</button>
@@ -385,35 +258,182 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
 
 <script>
 
-/* ===== filter, invoice, cetak ===== */
+/* ===== daftar reservasi (REST: GET /api/pesanan?tampil=reservasi), filter, invoice, cetak ===== */
 
 (function () {
 
-    const baris = document.querySelectorAll("tr.baris");
     const cari = document.getElementById("cariNama");
     const tgl = document.getElementById("filterTanggal");
     const bayar = document.getElementById("filterBayar");
+    const modal = document.getElementById("modalInvoice");
 
+    let SALON = "";
+    let dimuat = false;
+    let terakhir = "";
+
+    function el(tag, kelas, teks) {
+        const x = document.createElement(tag);
+        if (kelas) x.className = kelas;
+        if (teks !== undefined) x.textContent = teks;
+        return x;
+    }
+
+    function rupiah(n) {
+        return "Rp" + Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    }
+
+    /* huruf kecil, tanpa spasi/strip: "RSV 004", "rsv-004" dan "rsv004" sama-sama cocok */
+    function norm(t) {
+        return String(t == null ? "" : t).toLowerCase().replace(/[\s\-]+/g, "");
+    }
+
+    /* satu orang bisa memesan banyak layanan: kelompokkan item menurut nama */
+    function perOrang(items) {
+        const hasil = [];
+        items.forEach(function (it) {
+            let o = null;
+            hasil.forEach(function (x) { if (x.nama === it.nama) o = x; });
+            if (!o) { o = { nama: it.nama, layanan: [], harga: 0 }; hasil.push(o); }
+            o.layanan.push(it);
+            o.harga += Number(it.harga) || 0;
+        });
+        return hasil;
+    }
+
+    /* ----- tabel ----- */
+    function barisTabel(r) {
+        const tr = el("tr", "baris");
+        /* kata yang bisa dicari: nama pelanggan (pemesan), kode, dan nama layanan */
+        tr.dataset.cari = norm([r.pelanggan, r.kode]
+            .concat(r.items.map(function (it) { return it.layanan; })).join(" "));
+        tr.dataset.tanggal = r.tanggal_iso;
+        tr.dataset.bayar = r.status;
+        tr.dataset.id = r.id;
+
+        tr.appendChild(el("td", "kode", r.kode));
+
+        const tdNama = el("td", "", r.pelanggan);
+        const jmlOrang = perOrang(r.items).length;
+        if (jmlOrang > 1) {
+            tdNama.appendChild(document.createTextNode(" "));
+            tdNama.appendChild(el("small", "", "· " + jmlOrang + " orang"));
+        }
+        tr.appendChild(tdNama);
+
+        tr.appendChild(el("td", "", r.items.map(function (it) { return it.layanan; }).join(" + ")));
+        tr.appendChild(el("td", "", r.tanggal));
+        tr.appendChild(el("td", "", r.jam));
+
+        const tdSt = el("td");
+        tdSt.appendChild(el("span", "ad-pil " + (r.status === "selesai" ? "ok" : "dp") + " st-baris", r.status === "selesai" ? "Selesai" : "Siap dilayani"));
+        tr.appendChild(tdSt);
+
+        const tdAksi = el("td");
+        const b = el("button", "ad-mini btn-detail", "Detail");
+        b.type = "button";
+        b.dataset.invoice = "inv-" + r.kode;
+        b.dataset.id = r.id;
+        b.addEventListener("click", function () { bukaInvoice("inv-" + r.kode); });
+        tdAksi.appendChild(b);
+        tr.appendChild(tdAksi);
+
+        return tr;
+    }
+
+    /* ----- invoice ----- */
+    function bagian(label, nilai) {
+        const w = el("div");
+        w.appendChild(el("small", "", label));
+        w.appendChild(el("b", "", nilai));
+        return w;
+    }
+
+    function invoice(r) {
+        const inv = el("div", "ad-inv");
+        inv.id = "inv-" + r.kode;
+        inv.dataset.id = r.id;
+        inv.hidden = true;
+
+        const kop = el("div", "inv-kop");
+        const merk = el("div", "inv-merk");
+        merk.appendChild(el("b", "", "RESERVIN"));
+        merk.appendChild(el("small", "", "Salon Booking"));
+        const judul = el("div", "inv-judul");
+        judul.appendChild(el("span", "", "INVOICE"));
+        judul.appendChild(el("b", "", r.kode));
+        kop.appendChild(merk);
+        kop.appendChild(judul);
+        inv.appendChild(kop);
+
+        const g = el("div", "inv-grid");
+        g.appendChild(bagian("Kode Booking", r.kode));
+        g.appendChild(bagian("Tanggal Booking", r.dibuat));
+        g.appendChild(bagian("Pelanggan", r.pelanggan));
+        g.appendChild(bagian("No. Telepon", r.telepon));
+        g.appendChild(bagian("Salon", SALON));
+
+        const stBooking = bagian("Status Booking", r.status === "selesai" ? "Selesai" : "Dikonfirmasi");
+        stBooking.querySelector("b").className = "st-booking";
+        g.appendChild(stBooking);
+
+        const stBayar = el("div");
+        stBayar.appendChild(el("small", "", "Status Pembayaran"));
+        stBayar.appendChild(el("span", "ad-pil ok", "Lunas"));
+        g.appendChild(stBayar);
+
+        g.appendChild(bagian("Metode Pembayaran", "Transfer bank"));
+
+        const terbit = bagian("Tanggal Terbit", r.terbit || "Terbit saat dicetak");
+        terbit.querySelector("b").className = "tgl-terbit";
+        g.appendChild(terbit);
+        inv.appendChild(g);
+
+        inv.appendChild(el("h3", "inv-sub", "Rincian Layanan"));
+
+        const orangAda = perOrang(r.items);
+        orangAda.forEach(function (o) {
+            const row = el("div", "inv-item");
+            const kiri = el("div");
+            kiri.appendChild(el("h4", "", o.nama));
+            o.layanan.forEach(function (it) {
+                kiri.appendChild(el("p", "", it.layanan + " · dilayani " + it.pegawai));
+            });
+            kiri.appendChild(el("p", "waktu", o.layanan[0].tanggal + " · " + o.layanan[0].jam));
+            row.appendChild(kiri);
+            row.appendChild(el("div", "harga", rupiah(o.harga)));
+            inv.appendChild(row);
+        });
+
+        const tot = el("div", "inv-baris total");
+        tot.appendChild(el("span", "", "TOTAL (" + orangAda.length + " ORANG)"));
+        tot.appendChild(el("span", "", rupiah(r.total)));
+        inv.appendChild(tot);
+
+        inv.appendChild(el("p", "inv-catatan", "Invoice ini dibuat otomatis oleh sistem Reservin."));
+        return inv;
+    }
+
+    /* ----- filter ----- */
     function filter() {
-
-        const kata = cari.value.toLowerCase().trim();
+        const kata = norm(cari.value);
         let tampil = 0;
 
-        baris.forEach(function (tr) {
-
+        document.querySelectorAll("tr.baris").forEach(function (tr) {
             const cocok =
                 (kata === "" || tr.dataset.cari.indexOf(kata) !== -1) &&
                 (tgl.value === "" || tr.dataset.tanggal === tgl.value) &&
                 (bayar.value === "" || tr.dataset.bayar === bayar.value);
 
-            tr.style.display = cocok ? "" : "none";
+            /* !important: supaya tidak dikalahkan aturan tampilan tabel di admin.css */
+            if (cocok) tr.style.removeProperty("display");
+            else tr.style.setProperty("display", "none", "important");
             if (cocok) tampil++;
-
         });
 
-        document.getElementById("dataKosong").style.display = tampil === 0 ? "block" : "none";
+        const kosong = document.getElementById("dataKosong");
+        kosong.textContent = dimuat ? "Reservasi tidak ditemukan." : "Memuat reservasi...";
+        kosong.style.display = tampil === 0 ? "block" : "none";
         document.getElementById("jumlah").textContent = tampil + " reservasi";
-
     }
 
     cari.addEventListener("input", filter);
@@ -427,11 +447,39 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
         filter();
     });
 
+    /* ----- ambil data dari API ----- */
+    function muat() {
+        /* saat invoice dibuka, jangan ganti isi di bawahnya */
+        if (modal.classList.contains("show")) return;
 
-    /* invoice */
+        fetch(new URL("../api/index.php/pesanan?tampil=reservasi", location.href), { credentials: "same-origin" })
+            .then(function (r) {
+                if (r.status === 401) { window.location.href = "../login.php"; throw new Error("401"); }
+                return r.json();
+            })
+            .then(function (j) {
+                if (!j.ok) return;
+                const sidik = JSON.stringify(j);
+                if (dimuat && sidik === terakhir) return;       // tidak ada perubahan
+                terakhir = sidik;
+                SALON = j.salon;
 
-    const modal = document.getElementById("modalInvoice");
+                const isi = document.getElementById("isiTabel");
+                const kontenInv = document.getElementById("kontenInvoice");
+                isi.innerHTML = "";
+                kontenInv.innerHTML = "";
+                j.reservasi.forEach(function (r) {
+                    isi.appendChild(barisTabel(r));
+                    kontenInv.appendChild(invoice(r));
+                });
 
+                dimuat = true;
+                filter();
+            })
+            .catch(function () {});
+    }
+
+    /* ----- invoice: buka, tutup, cetak ----- */
     function bukaInvoice(id) {
         document.querySelectorAll(".ad-inv").forEach(function (d) {
             d.hidden = d.id !== id;
@@ -444,12 +492,6 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
         modal.classList.remove("show");
     }
 
-    document.querySelectorAll(".btn-detail").forEach(function (b) {
-        b.addEventListener("click", function () {
-            bukaInvoice(b.dataset.invoice);
-        });
-    });
-
     function idAktif() {
         const d = document.querySelector(".ad-inv:not([hidden])");
         return d ? d : null;
@@ -460,10 +502,8 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
         if (!inv) return;
 
         /* catat penerbitan invoice di database (hanya pertama kali), lalu cetak */
-        const f = new FormData();
-        f.append("id", inv.dataset.id);
-
-        fetch("cetak_invoice.php", { method: "POST", body: f, credentials: "same-origin" })
+        /* REST: POST /api/invoice/{id} */
+        fetch(new URL("../api/index.php/invoice/" + inv.dataset.id, location.href), { method: "POST", credentials: "same-origin" })
             .then(function (r) { return r.json(); })
             .then(function (j) {
                 if (!j.ok) { alert(j.pesan || "Gagal menerbitkan invoice."); return; }
@@ -483,19 +523,23 @@ usort($reservasi, function ($a, $b) { return strcmp($a['jadwal'], $b['jadwal']);
             .catch(function () { alert("Tidak dapat terhubung ke server."); });
     });
 
-    document.getElementById("btnTutup").addEventListener("click", tutupInvoice);
-    document.getElementById("btnX").addEventListener("click", tutupInvoice);
+    document.getElementById("btnTutup").addEventListener("click", function () { tutupInvoice(); terakhir = ""; });
+    document.getElementById("btnX").addEventListener("click", function () { tutupInvoice(); terakhir = ""; });
 
     modal.addEventListener("click", function (e) {
-        if (e.target === modal) tutupInvoice();
+        if (e.target === modal) { tutupInvoice(); terakhir = ""; }
     });
 
     document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && modal.classList.contains("show")) tutupInvoice();
+        if (e.key === "Escape" && modal.classList.contains("show")) { tutupInvoice(); terakhir = ""; }
     });
 
-})();
+    /* mulai: ambil data, lalu perbarui tiap 5 detik (reservasi baru terlihat tanpa F5) */
+    filter();
+    muat();
+    setInterval(muat, 5000);
 
+})();
 
 </script>
 

@@ -27,8 +27,8 @@ function ikon($nama) {
         . ($p[$nama] ?? '') . '</svg>';
 }
 
-$hariPendek = [1 => 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-function tglHari($ts) { return pg_tgl_hari(date('Y-m-d H:i:s', $ts)); }
+/* data dashboard (booking hari ini, statistik, presensi) diambil lewat REST API:
+   GET /api/dashboard?peran=pegawai  — digambar oleh JavaScript di bawah */
 
 $menu = [
     ['dashboard.php',        'Dashboard',        'home',    true],
@@ -38,79 +38,9 @@ $menu = [
     ['profil.php',           'Profil',           'user',    false],
 ];
 
-/* ===== data booking milik pegawai ini (dari database) ===== */
-$semuaPesanan = pg_ambil_pesanan($pdo, $ID_PEGAWAI);
-
-$hitung = ['menunggu' => 0, 'dikonfirmasi' => 0, 'selesai' => 0];
-$booking = [];                       /* booking yang jadwalnya HARI INI */
-$hariIniStr = date('Y-m-d');
-
-foreach ($semuaPesanan as $p) {
-    if ($p['status'] === 'menunggu') {
-        $hitung['menunggu']++;
-    } elseif ($p['status'] === 'dikonfirmasi') {
-        if ($p['status_res'] === 'selesai') $hitung['selesai']++;
-        else                                $hitung['dikonfirmasi']++;
-    }
-
-    if ($p['status'] === 'ditolak') continue;
-
-    $punyaku = array_values(array_filter($p['items'], function ($it) use ($hariIniStr) {
-        return $it['saya'] && substr($it['jadwal'], 0, 10) === $hariIniStr;
-    }));
-    if (!$punyaku) continue;
-
-    $label = $p['status'] === 'menunggu' ? 'Menunggu' : 'Dikonfirmasi';
-    $booking[] = [
-        $p['kode'],
-        $p['nama'],
-        implode(' + ', array_unique(array_column($punyaku, 'layanan'))),
-        pg_jam(min(array_column($punyaku, 'jadwal'))),
-        $label,
-    ];
-}
-usort($booking, function ($a, $b) { return strcmp($a[3], $b[3]); });
-
-/* [ikon, warna, nilai, judul] */
-$stat = [
-    ['daftar',  'tan',   (string)count($semuaPesanan),     'Total Booking'],
-    ['jam',     'amber', (string)$hitung['menunggu'],      'Menunggu'],
-    ['cek',     'green', (string)$hitung['dikonfirmasi'],  'Dikonfirmasi'],
-    ['bintang', 'gold',  (string)$hitung['selesai'],       'Selesai'],
-];
-
-/* ===== Presensi =====
- * Jadwal diatur admin di halaman Pegawai (hari kerja, jam masuk, jam pulang).
- * Pengingat muncul MENIT_PENGINGAT menit sebelum jam masuk, dan tetap tampil
- * (berubah jadi peringatan terlambat) sampai pegawai mengirim presensi
- * atau jam pulang tiba.
- */
-$MENIT_PENGINGAT = 30;
-
-$jadwal       = pg_jadwal($PG);                            /* masuk, pulang */
-$hariKerja    = $jadwal['hari'];                           /* 1 = Senin ... 7 = Minggu */
-$kerjaHariIni = in_array((int)date('N'), $hariKerja, true);
-$masukTs      = strtotime(date('Y-m-d') . ' ' . $jadwal['masuk']);
-$pulangTs     = strtotime(date('Y-m-d') . ' ' . $jadwal['pulang']);
-
-/* presensi hari ini: null = belum, atau ['jam' => 'H:i'] bila sudah terkirim */
-$presensiHariIni = pg_presensi_hari_ini($pdo, $ID_PEGAWAI);
-
-/* riwayat 4 hari terakhir (hanya hari kerja): [timestamp, jam kirim atau null] */
-$riwayat = [];
-$rq = $pdo->prepare("SELECT tanggal, jam_masuk FROM presensi WHERE id_pegawai = ? AND tanggal >= ?");
-$rq->execute([$ID_PEGAWAI, date('Y-m-d', strtotime('-7 day'))]);
-$hadir = [];
-foreach ($rq->fetchAll() as $row) { $hadir[$row['tanggal']] = $row['jam_masuk'] ? substr($row['jam_masuk'], 0, 5) : null; }
-for ($mundur = 1; $mundur <= 7 && count($riwayat) < 4; $mundur++) {
-    $ts = strtotime("-$mundur day");
-    if (!in_array((int)date('N', $ts), $hariKerja, true)) continue;
-    $riwayat[] = [$ts, $hadir[date('Y-m-d', $ts)] ?? null];
-}
-
-$statusTeks = $presensiHariIni
-    ? 'Aktif · terkirim ' . $presensiHariIni['jam']
-    : ($kerjaHariIni ? 'Belum presensi' : 'Libur');
+/* ikon SVG dipakai ulang oleh JavaScript */
+$daftarIkon = [];
+foreach (['daftar', 'jam', 'cek', 'bintang'] as $n) { $daftarIkon[$n] = ikon($n); }
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -157,7 +87,7 @@ $statusTeks = $presensiHariIni
                 </div>
             </div>
 
-            <a href="../login.php" class="ad-link">
+            <a href="../logout.php?peran=pegawai" class="ad-link">
                 <?= ikon('logout') ?>
                 Logout
             </a>
@@ -206,7 +136,7 @@ $statusTeks = $presensiHariIni
 
                 <div class="ad-dd" id="userMenu">
                     <a href="profil.php"><?= ikon('user') ?> Profil</a>
-                    <a href="../login.php"><?= ikon('logout') ?> Logout</a>
+                    <a href="../logout.php?peran=pegawai"><?= ikon('logout') ?> Logout</a>
                 </div>
 
             </div>
@@ -224,17 +154,9 @@ $statusTeks = $presensiHariIni
             </section>
 
 
-            <!-- STATISTIK -->
+            <!-- STATISTIK (diisi dari API) -->
 
-            <section class="ad-stats">
-                <?php foreach ($stat as $s): ?>
-                    <div class="ad-stat">
-                        <div class="ad-ic <?= e($s[1]) ?>"><?= ikon($s[0]) ?></div>
-                        <div class="nilai"><?= e($s[2]) ?></div>
-                        <div class="judul"><?= e($s[3]) ?></div>
-                    </div>
-                <?php endforeach; ?>
-            </section>
+            <section class="ad-stats" id="kartuStat"></section>
 
 
             <!-- PRESENSI KERJA (ringkas) -->
@@ -253,26 +175,26 @@ $statusTeks = $presensiHariIni
                     <div>
                         <div class="ad-pres-judul">
                             <h2 id="judulPresensi">Presensi Kerja</h2>
-                            <span class="ad-pil <?= $presensiHariIni ? 'ok' : 'off' ?>" id="pilPresensi"><?= $presensiHariIni ? 'Aktif' : ($kerjaHariIni ? 'Belum presensi' : 'Libur') ?></span>
+                            <span class="ad-pil off" id="pilPresensi">Memuat…</span>
                         </div>
 
                         <p class="ad-pres-data">
-                            <span><?= e(tglHari(time())) ?></span>
-                            <span>Jadwal <b><?= $kerjaHariIni ? e($jadwal['masuk']) . ' – ' . e($jadwal['pulang']) : 'libur' ?></b></span>
-                            <span>Status <b id="teksStatus"><?= e($statusTeks) ?></b></span>
+                            <span id="teksTanggal"></span>
+                            <span>Jadwal <b id="teksJadwal">-</b></span>
+                            <span>Status <b id="teksStatus">-</b></span>
                         </p>
 
-                        <p class="ad-aturan">Foto diambil di dalam salon · JPG, PNG, atau WEBP · maks. 5 MB · sekali sehari.</p>
+                        <p class="ad-aturan">Foto diambil di dalam salon · JPG atau PNG · maks. 5 MB · sekali sehari.</p>
 
                         <div class="ad-pesan" id="pesan" role="status"></div>
                     </div>
 
                     <div class="ad-pres-aksi">
 
-                        <label class="ad-drop<?= $kerjaHariIni ? '' : ' mati' ?>" id="drop" for="fotoPresensi"<?= $presensiHariIni ? ' hidden' : '' ?>>
+                        <label class="ad-drop mati" id="drop" for="fotoPresensi">
                             <?= ikon('kamera') ?>
                             <b>Ambil foto</b>
-                            <input type="file" id="fotoPresensi" accept="image/jpeg,image/png,image/webp" capture="user"<?= ($kerjaHariIni && !$presensiHariIni) ? '' : ' disabled' ?>>
+                            <input type="file" id="fotoPresensi" accept="image/jpeg,image/png" capture="user" disabled>
                         </label>
 
                         <div class="ad-thumb" id="preview" hidden>
@@ -281,25 +203,21 @@ $statusTeks = $presensiHariIni
                         </div>
 
                         <div class="ad-pres-tombol">
-                            <button type="button" class="ad-btn utama" id="btnKirim"<?= ($kerjaHariIni && !$presensiHariIni) ? '' : ' disabled' ?>>
+                            <button type="button" class="ad-btn utama" id="btnKirim" disabled>
                                 <?= ikon('kirim') ?> Kirim Presensi
                             </button>
+                            <button type="button" class="ad-btn" id="btnIzin" disabled>Izin</button>
+                            <button type="button" class="ad-btn" id="btnSakit" disabled>Sakit</button>
                         </div>
 
                     </div>
 
                 </div>
 
-                <?php if ($riwayat): ?>
-                    <div class="ad-pres-riwayat">
-                        <span>Terakhir:</span>
-                        <?php foreach ($riwayat as $r): ?>
-                            <span class="ad-chip <?= $r[1] ? 'ok' : 'off' ?>">
-                                <?= e($hariPendek[(int)date('N', $r[0])] . ' ' . date('j', $r[0])) ?> · <?= $r[1] ? e($r[1]) : 'tidak masuk' ?>
-                            </span>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
+                <div class="ad-pres-riwayat" id="riwayatBox" hidden>
+                    <span>Terakhir:</span>
+                    <span id="riwayatIsi" style="display:contents"></span>
+                </div>
 
             </section>
 
@@ -309,7 +227,7 @@ $statusTeks = $presensiHariIni
             <section class="ad-kartu">
 
                 <div class="ad-kartu-head">
-                    <h2>Booking Hari Ini</h2>
+                    <h2>Booking Hari Ini <small id="jmlBooking" style="font-weight:500;font-size:15px;color:#7b6a5d"></small></h2>
                     <a class="ad-semua" href="daftar_reservasi.php">Lihat Semua <?= ikon('panah') ?></a>
                 </div>
 
@@ -325,24 +243,8 @@ $statusTeks = $presensiHariIni
                                 <th>Aksi</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            <?php if (!$booking): ?>
-                                <tr><td colspan="6" style="text-align:center;padding:26px 0;color:#7b6a5d">Belum ada booking untuk hari ini.</td></tr>
-                            <?php endif; ?>
-                            <?php foreach ($booking as $b): ?>
-                                <tr>
-                                    <td class="kode"><?= e($b[0]) ?></td>
-                                    <td><?= e($b[1]) ?></td>
-                                    <td><?= e($b[2]) ?></td>
-                                    <td><?= e($b[3]) ?></td>
-                                    <td>
-                                        <span class="ad-pil <?= $b[4] === 'Dikonfirmasi' ? 'ok' : 'tunggu' ?>"><?= e($b[4]) ?></span>
-                                    </td>
-                                    <td>
-                                        <a href="detail_booking.php" class="ad-mini">Detail</a>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
+                        <tbody id="isiBooking">
+                            <tr><td colspan="6" style="text-align:center;padding:26px 0;color:#7b6a5d">Memuat…</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -357,22 +259,14 @@ $statusTeks = $presensiHariIni
 
 
 <script>
-
-/* ===== presensi kerja + pengingat ===== */
+const IKON = <?= json_encode($daftarIkon, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 (function () {
 
-    /* waktu dalam milidetik (epoch) dari server, jadi tidak terpengaruh zona waktu perangkat */
-    const JADWAL = {
-        kerja: <?= $kerjaHariIni ? 'true' : 'false' ?>,
-        masuk: <?= (int)$masukTs ?> * 1000,
-        pulang: <?= (int)$pulangTs ?> * 1000,
-        jamMasuk: "<?= e($jadwal['masuk']) ?>",
-        menitAwal: <?= (int)$MENIT_PENGINGAT ?>
-    };
-
+    const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
     const MAKS = 5 * 1024 * 1024;
-    const JENIS = ["image/jpeg", "image/png", "image/webp"];
+    const JENIS = ["image/jpeg", "image/png"];
+    const API_DASHBOARD = "../api/index.php/dashboard?peran=pegawai";
 
     const $ = function (id) { return document.getElementById(id); };
     const input = $("fotoPresensi");
@@ -384,9 +278,135 @@ $statusTeks = $presensiHariIni
     const btnGanti = $("btnGanti");
     const pengingat = $("pengingat");
 
+    /* waktu dalam milidetik (epoch) dari server, jadi tidak terpengaruh zona waktu perangkat */
+    const JADWAL = { kerja: false, masuk: 0, pulang: 0, jamMasuk: "", menitAwal: 30 };
+
     let berkas = null;
     let urlSementara = null;
-    let sudahPresensi = <?= $presensiHariIni ? 'true' : 'false' ?>;
+    let sudahPresensi = false;
+    let terakhir = "";
+
+    function el(tag, kelas, teks) {
+        const x = document.createElement(tag);
+        if (kelas) x.className = kelas;
+        if (teks !== undefined) x.textContent = teks;
+        return x;
+    }
+
+    /* ---------- gambar dari data API ---------- */
+
+    function gambarStat(s) {
+        const kartu = [
+            ["daftar",  "tan",   s.total,        "Total Booking"],
+            ["jam",     "amber", s.menunggu,     "Menunggu"],
+            ["cek",     "green", s.dikonfirmasi, "Dikonfirmasi"],
+            ["bintang", "gold",  s.selesai,      "Selesai"]
+        ];
+        const w = $("kartuStat");
+        w.innerHTML = "";
+        kartu.forEach(function (k) {
+            const box = el("div", "ad-stat");
+            const ic = el("div", "ad-ic " + k[1]);
+            ic.innerHTML = IKON[k[0]] || "";   // SVG dari server (aman)
+            box.appendChild(ic);
+            box.appendChild(el("div", "nilai", String(k[2])));
+            box.appendChild(el("div", "judul", k[3]));
+            w.appendChild(box);
+        });
+    }
+
+    function gambarBooking(daftar, maks) {
+        $("jmlBooking").textContent = "· " + daftar.length + " dari " + maks + " orang" + (daftar.length >= maks ? " (penuh)" : "");
+        const tb = $("isiBooking");
+        tb.innerHTML = "";
+        if (!daftar.length) {
+            const tr = el("tr"), td = el("td", "", "Belum ada booking untuk hari ini.");
+            td.colSpan = 6;
+            td.style.cssText = "text-align:center;padding:26px 0;color:#7b6a5d";
+            tr.appendChild(td); tb.appendChild(tr);
+            return;
+        }
+        daftar.forEach(function (b) {
+            const tr = el("tr");
+            tr.appendChild(el("td", "kode", b.kode));
+            tr.appendChild(el("td", "", b.pelanggan));
+            tr.appendChild(el("td", "", b.layanan));
+            tr.appendChild(el("td", "", b.jam));
+            const tdS = el("td");
+            tdS.appendChild(el("span", "ad-pil " + (b.status === "Menunggu" ? "tunggu" : "ok"), b.status));
+            tr.appendChild(tdS);
+            const tdA = el("td");
+            const a = el("a", "ad-mini", "Detail");
+            a.href = "detail_booking.php";
+            tdA.appendChild(a);
+            tr.appendChild(tdA);
+            tb.appendChild(tr);
+        });
+    }
+
+    const LABEL_STATUS = { izin: "Izin", sakit: "Sakit", alpa: "Alpa" };
+
+    function gambarRiwayat(daftar) {
+        const box = $("riwayatBox"), isi = $("riwayatIsi");
+        isi.innerHTML = "";
+        box.hidden = !daftar.length;
+        daftar.forEach(function (r) {
+            const ket = r.jam ? r.jam : (r.status ? LABEL_STATUS[r.status] : "tidak masuk");
+            isi.appendChild(el("span", "ad-chip " + (r.jam ? "ok" : "off"), r.hari + " · " + ket));
+            isi.appendChild(document.createTextNode(" "));
+        });
+    }
+
+    /* status presensi & jadwal; foto yang sedang dipilih tidak disentuh */
+    function terapkanPresensi(d) {
+        JADWAL.kerja = d.jadwal.kerja;
+        JADWAL.masuk = d.jadwal.masuk_ts * 1000;
+        JADWAL.pulang = d.jadwal.pulang_ts * 1000;
+        JADWAL.jamMasuk = d.jadwal.masuk;
+        JADWAL.menitAwal = d.menit_pengingat;
+        const stHari = d.status_hari_ini || "";            // izin / sakit / alpa
+        const adaCatatan = !!d.presensi || !!stHari;
+        sudahPresensi = adaCatatan;
+
+        $("teksTanggal").textContent = d.tanggal_teks;
+        $("teksJadwal").textContent = d.jadwal.kerja ? d.jadwal.masuk + " – " + d.jadwal.pulang : "libur";
+        const teksSt = d.presensi ? "Aktif · terkirim " + d.presensi.jam
+            : (LABEL_STATUS[stHari] ? LABEL_STATUS[stHari] : (d.jadwal.kerja ? "Belum presensi" : "Libur"));
+        $("teksStatus").textContent = teksSt;
+
+        const pil = $("pilPresensi");
+        pil.textContent = d.presensi ? "Aktif" : (LABEL_STATUS[stHari] ? LABEL_STATUS[stHari] : (d.jadwal.kerja ? "Belum presensi" : "Libur"));
+        pil.className = "ad-pil " + (d.presensi ? "ok" : "off");
+
+        const boleh = d.jadwal.kerja && !adaCatatan;
+        input.disabled = !boleh;
+        btnKirim.disabled = !boleh;
+        $("btnIzin").disabled = !boleh;
+        $("btnSakit").disabled = !boleh;
+        drop.classList.toggle("mati", !d.jadwal.kerja);
+        if (adaCatatan) drop.hidden = true;
+        else if (!berkas) drop.hidden = false;
+
+        perbaruiPengingat();
+    }
+
+    function muat() {
+        return fetch(new URL(API_DASHBOARD + "&_=" + Date.now(), location.href), { credentials: "same-origin" })
+            .then(function (r) { return r.json().then(function (j) { return { s: r.status, j: j }; }); })
+            .then(function (h) {
+                if (h.s === 401) { location.href = "../login.php"; return; }
+                if (!h.j.ok) return;
+                const d = h.j;
+                const kunci = JSON.stringify([d.stat, d.booking, d.jadwal, d.presensi, d.status_hari_ini, d.riwayat, d.tanggal_teks]);
+                if (kunci === terakhir) return;      // tidak ada perubahan
+                terakhir = kunci;
+                gambarStat(d.stat);
+                gambarBooking(d.booking, d.maks_orang);
+                gambarRiwayat(d.riwayat);
+                terapkanPresensi(d);
+            })
+            .catch(function () { /* jaringan putus sebentar: coba lagi pada giliran berikut */ });
+    }
 
     /* ---------- pengingat ---------- */
 
@@ -423,7 +443,6 @@ $statusTeks = $presensiHariIni
 
     }
 
-    perbaruiPengingat();
     setInterval(perbaruiPengingat, 30000);
 
     $("btnPengingat").addEventListener("click", function () {
@@ -451,7 +470,7 @@ $statusTeks = $presensiHariIni
         if (!file) return;
 
         if (JENIS.indexOf(file.type) === -1) {
-            tampilPesan("Format foto harus JPG, PNG, atau WEBP.", "salah");
+            tampilPesan("Format foto harus JPG atau PNG.", "salah");
             return;
         }
 
@@ -491,8 +510,6 @@ $statusTeks = $presensiHariIni
         input.click();
     });
 
-    function dua(n) { return n < 10 ? "0" + n : "" + n; }
-
     btnKirim.addEventListener("click", function () {
 
         if (!berkas) {
@@ -505,7 +522,8 @@ $statusTeks = $presensiHariIni
         const f = new FormData();
         f.append("foto", berkas);
 
-        fetch("kirim_presensi.php", { method: "POST", body: f, credentials: "same-origin" })
+        /* REST: POST /api/presensi */
+        fetch("../api/index.php/presensi", { method: "POST", body: f, credentials: "same-origin" })
             .then(function (r) { return r.json(); })
             .then(function (j) {
                 if (!j.ok) {
@@ -522,6 +540,8 @@ $statusTeks = $presensiHariIni
 
                 btnGanti.hidden = true;
                 tampilPesan("Presensi terkirim pukul " + j.jam + ". Status Anda sekarang Aktif.", "benar");
+                terakhir = "";   // paksa ambil ulang data (riwayat & status) dari API
+                muat();
             })
             .catch(function () {
                 btnKirim.disabled = false;
@@ -529,8 +549,40 @@ $statusTeks = $presensiHariIni
             });
     });
 
-})();
+    /* ---------- izin / sakit (tanpa foto) ---------- */
+    function kirimStatus(st) {
+        if (!confirm("Catat hari ini sebagai " + LABEL_STATUS[st] + "? Tidak bisa diubah sendiri setelahnya.")) return;
+        $("btnIzin").disabled = true; $("btnSakit").disabled = true;
+        fetch("../api/index.php/presensi", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: st })
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) {
+                    $("btnIzin").disabled = false; $("btnSakit").disabled = false;
+                    tampilPesan(j.pesan || "Gagal mencatat status.", "salah");
+                    return;
+                }
+                tampilPesan("Status hari ini dicatat: " + LABEL_STATUS[st] + ".", "benar");
+                terakhir = "";
+                muat();
+            })
+            .catch(function () {
+                $("btnIzin").disabled = false; $("btnSakit").disabled = false;
+                tampilPesan("Tidak dapat terhubung ke server.", "salah");
+            });
+    }
+    $("btnIzin").addEventListener("click", function () { kirimStatus("izin"); });
+    $("btnSakit").addEventListener("click", function () { kirimStatus("sakit"); });
 
+    /* ---------- mulai ---------- */
+    muat();
+    setInterval(function () { if (!document.hidden) muat(); }, 5000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) muat(); });
+
+})();
 
 </script>
 

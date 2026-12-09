@@ -15,6 +15,7 @@
 
     <!-- Script Global Interaktivitas Customer -->
     <script src="js/customer.js"></script>
+    <script src="js/berhalangan.js"></script>
 
     <!-- Script Khusus Halaman (Opsional) -->
     <?php if (!empty($extra_js)): ?>

@@ -5,8 +5,9 @@
    - Tab filter: Semua / Menunggu Konfirmasi / Dikonfirmasi / Ditolak
    - Kartu pesanan + bukti transfer
    - "Lihat Order & Konfirmasi" membuka rincian + tombol terima/tolak
-   - Data dari database; Terima/Tolak disimpan lewat proses_pesanan.php
-   - Pesanan baru terdeteksi otomatis (cek ulang tiap 20 detik)
+   - Data dibaca lewat REST API: GET /api/pesanan
+   - Terima/Tolak disimpan lewat PATCH /api/pesanan/{id}
+   - Pesanan baru terdeteksi otomatis (cek ulang tiap 5 detik, tanpa F5)
    Sidebar & header memakai CSS/JS bersama yang sama dengan dashboard.php
    ===================================================================== */
 require_once __DIR__ . '/_pegawai.php';
@@ -47,13 +48,7 @@ $menu = [
     ['profil.php',           'Profil',           'user',     false],
 ];
 
-/* data pesanan milik pegawai yang login (dari database) */
-$pesanan = pg_untuk_kartu(pg_ambil_pesanan($pdo, $ID_PEGAWAI), $PG);
-
-/* dipanggil oleh JavaScript untuk cek pesanan baru: detail_booking.php?json=1 */
-if (isset($_GET['json'])) {
-    pg_json(['ok' => true, 'pesanan' => $pesanan]);
-}
+/* data pesanan diambil JavaScript lewat GET /api/pesanan (lihat bagian script) */
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -106,6 +101,7 @@ if (isset($_GET['json'])) {
         .pm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
         .pm-orang { display: flex; align-items: center; gap: 16px; min-width: 0; }
         .pm-ava { width: 60px; height: 60px; border-radius: 50%; background: #f4eadd; color: #b08d62; display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+        .pm-pemesan { font-size: 13.5px; color: #8a7a6a; margin-top: 2px; }
         .pm-nama { font-size: 21px; font-weight: 600; line-height: 1.2; }
         .pm-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; color: #6b5b4f; font-size: 15px; }
         .pm-info span { display: inline-flex; align-items: center; gap: 7px; }
@@ -140,6 +136,7 @@ if (isset($_GET['json'])) {
         .pm-lihat:hover { background: #9a7850; transform: translateY(-1px); }
         .pm-lihat svg { width: 22px; height: 22px; }
 
+        .pm-catatan { margin-top: 14px; padding: 12px 16px; border-radius: 12px; background: #f6efe6; color: #6b4f2f; font-size: 14.5px; }
         .pm-alasan { margin-top: 14px; padding: 12px 16px; border-radius: 12px; background: #fbeceb; color: #a8392f; font-size: 14.5px; }
 
         .pm-kosong { display: none; padding: 40px 20px; text-align: center; color: #7b6a5d; background: #fff; border: 1px dashed #d8c8b4; border-radius: 18px; }
@@ -171,6 +168,14 @@ if (isset($_GET['json'])) {
         .pm-item small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: #7b6a5d; }
         .pm-item b { display: block; margin-top: 5px; font-size: 16.5px; font-weight: 600; overflow-wrap: anywhere; }
         .pm-sub { margin: 24px 0 10px; font-family: 'Cormorant Garamond', serif; font-size: 24px; font-weight: 600; }
+        .pm-zoom { position: fixed; inset: 0; z-index: 800; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(20, 12, 10, .88); cursor: zoom-out; }
+        .pm-zoom.show { display: flex; }
+        .pm-zoom img { max-width: 100%; max-height: 100%; border-radius: 10px; background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+        .pm-zoom iframe { display: none; width: min(900px, 100%); height: 100%; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+        .pm-zoom.pdf iframe { display: block; }
+        .pm-zoom.pdf img { display: none; }
+        .pm-zoom-x { position: absolute; top: 16px; right: 20px; color: #fff; font-size: 34px; line-height: 1; }
+        .pm-thumb img, .pm-gambar { cursor: zoom-in; }
         .pm-gambar { display: block; width: 100%; max-width: 260px; border: 1px solid #eadfd1; border-radius: 12px; background: #fbf8f3; }
         .pm-gambar-kosong { display: none; align-items: center; gap: 12px; max-width: 260px; padding: 20px 18px; border: 1px dashed #d8c8b4; border-radius: 12px; background: #fbf8f3; color: #7b6a5d; font-size: 14.5px; }
         .pm-gambar-kosong svg { width: 26px; height: 26px; color: #b08d62; }
@@ -229,7 +234,7 @@ if (isset($_GET['json'])) {
                 </div>
             </div>
 
-            <a href="../login.php" class="ad-link">
+            <a href="../logout.php?peran=pegawai" class="ad-link">
                 <?= ikon('logout') ?>
                 Logout
             </a>
@@ -278,7 +283,7 @@ if (isset($_GET['json'])) {
 
                 <div class="ad-dd" id="userMenu">
                     <a href="profil.php"><?= ikon('user') ?> Profil</a>
-                    <a href="../login.php"><?= ikon('logout') ?> Logout</a>
+                    <a href="../logout.php?peran=pegawai"><?= ikon('logout') ?> Logout</a>
                 </div>
 
             </div>
@@ -294,6 +299,11 @@ if (isset($_GET['json'])) {
                 <h1>Pesanan Masuk <span id="judulHitung"></span></h1>
                 <p>Daftar pesanan terbaru dari pelanggan yang memerlukan verifikasi dan konfirmasi staf.</p>
             </section>
+
+            <div class="ad-field" style="max-width:420px;margin-top:6px">
+                <label for="cariPesanan">Cari pesanan</label>
+                <input type="text" id="cariPesanan" placeholder="Nama, kode, atau layanan">
+            </div>
 
             <div class="pm-tabs" id="tabs" role="tablist">
                 <button type="button" class="pm-tab aktif" data-filter="semua">Semua Pesanan <b id="cSemua">0</b></button>
@@ -324,6 +334,9 @@ if (isset($_GET['json'])) {
     </div>
 
 
+    <!-- ===== PERBESAR BUKTI TRANSFER ===== -->
+    <div class="pm-zoom" id="zoom" aria-label="Bukti transfer diperbesar"><span class="pm-zoom-x">&times;</span><img id="zoomImg" alt="Bukti Transfer"><iframe id="zoomPdf" title="Bukti transfer (PDF)"></iframe></div>
+
     <!-- ===== MODAL RINCIAN ORDER ===== -->
     <div class="pm-modal" id="modal" role="dialog" aria-modal="true" aria-label="Rincian order">
         <div class="pm-dlg">
@@ -338,9 +351,9 @@ if (isset($_GET['json'])) {
 (function () {
 
     /* ===== data dari server ===== */
-    let PESANAN = <?= json_encode($pesanan, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-
-    const URL_PROSES = 'proses_pesanan.php';
+    let PESANAN = [];        // diisi dari GET /api/pesanan oleh muat()
+    let dimuat = false;
+    let terakhir = "";
     const LABEL = { menunggu: "Menunggu Verifikasi", dikonfirmasi: "Dikonfirmasi", ditolak: "Ditolak" };
     const IKON = {
         jam: <?= json_encode(ikon('jam')) ?>,
@@ -372,6 +385,20 @@ if (isset($_GET['json'])) {
         return ((p[0] || "")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
     }
 
+    /* huruf kecil tanpa spasi/strip: "RSV 004" dan "rsv-004" sama-sama cocok */
+    function norm(t) {
+        return String(t == null ? "" : t).toLowerCase().replace(/[\s\-]+/g, "");
+    }
+
+    /* klik gambar bukti transfer -> tampil besar; klik lagi / Esc untuk menutup */
+    function perbesar(src) {
+        const pdf = /\.pdf$/i.test(src);   // bukti lama berformat PDF tampil di dalam jendela ini juga
+        $("zoom").classList.toggle("pdf", pdf);
+        if (pdf) { $("zoomPdf").src = src; } else { $("zoomImg").src = src; }
+        $("zoom").classList.add("show");
+    }
+    $("zoom").addEventListener("click", function () { this.classList.remove("show"); });
+
     /* ===== hitungan & judul ===== */
     function hitung() {
         const h = { semua: PESANAN.length, menunggu: 0, dikonfirmasi: 0, ditolak: 0 };
@@ -401,10 +428,13 @@ if (isset($_GET['json'])) {
         const head = el("div", "pm-head");
 
         const orang = el("div", "pm-orang");
-        orang.appendChild(el("div", "pm-ava", inisial(p.nama)));
+        /* nama yang tampil: orang yang dilayani pegawai ini; bila beda dengan pemesan, pemesan ditulis kecil */
+        const dilayani = p.pelanggan_saya && p.pelanggan_saya !== p.nama ? p.pelanggan_saya : p.nama;
+        orang.appendChild(el("div", "pm-ava", inisial(dilayani)));
 
         const teks = el("div");
-        teks.appendChild(el("div", "pm-nama", p.nama));
+        teks.appendChild(el("div", "pm-nama", dilayani));
+        if (dilayani !== p.nama) teks.appendChild(el("div", "pm-pemesan", "Dipesan oleh " + p.nama));
 
         const info = el("div", "pm-info");
         if (p.baru && p.status === "menunggu") info.appendChild(el("span", "pm-baru", "PESANAN BARU"));
@@ -433,11 +463,19 @@ if (isset($_GET['json'])) {
 
         /* data */
         const d = el("div", "pm-data");
-        d.appendChild(data("Layanan Salon", p.layanan));
+        const gabungan = p.jml_saya < p.items.length;
+        d.appendChild(data("Layanan Anda", p.layanan));
         d.appendChild(data("Jadwal Kedatangan", p.tanggal + " · " + p.jam));
-        d.appendChild(data("Jumlah Orang", p.items.length + " layanan"));
-        d.appendChild(data("Total Pembayaran", rupiah(p.total), "uang"));
+        d.appendChild(data("Jumlah Layanan", gabungan ? p.jml_saya + " milik Anda (dari " + p.items.length + ")" : p.items.length + " layanan"));
+        d.appendChild(data(gabungan ? "Total Reservasi" : "Total Pembayaran", rupiah(p.total), "uang"));
         c.appendChild(d);
+
+        /* reservasi gabungan: tunjukkan bagian milik pegawai ini */
+        if (gabungan) {
+            c.appendChild(el("div", "pm-catatan",
+                "Reservasi ini juga berisi layanan untuk pegawai lain. Bagian Anda: "
+                + rupiah(p.bagian) + " dari total " + rupiah(p.total) + "."));
+        }
 
         /* alasan penolakan */
         if (p.status === "ditolak" && p.alasan) {
@@ -453,12 +491,18 @@ if (isset($_GET['json'])) {
             const img = document.createElement("img");
             img.alt = "Bukti";
             img.src = p.bukti;
+            img.title = "Klik untuk memperbesar";
+            img.addEventListener("click", function (e) { e.stopPropagation(); perbesar(p.bukti); });
             img.addEventListener("error", function () {
                 thumb.innerHTML = IKON.gambar;
             });
             thumb.appendChild(img);
         } else {
             thumb.innerHTML = IKON.gambar;
+            if (p.bukti) {   // PDF lama: klik untuk melihat di jendela ini
+                thumb.style.cursor = "zoom-in";
+                thumb.addEventListener("click", function (e) { e.stopPropagation(); perbesar(p.bukti); });
+            }
         }
         bukti.appendChild(thumb);
 
@@ -484,16 +528,21 @@ if (isset($_GET['json'])) {
         box.innerHTML = "";
 
         let tampil = 0;
+        const kata = norm($("cariPesanan").value);
         PESANAN.forEach(function (p) {
-            if (filter === "semua" || p.status === filter) {
+            const bahan = norm([p.nama, p.pelanggan_saya, p.kode, p.layanan, p.telepon, p.tanggal].join(" "));
+            if ((filter === "semua" || p.status === filter) && (kata === "" || bahan.indexOf(kata) !== -1)) {
                 box.appendChild(kartu(p));
                 tampil++;
             }
         });
 
+        $("kosong").textContent = dimuat ? "Belum ada pesanan di kategori ini." : "Memuat pesanan...";
         $("kosong").style.display = tampil === 0 ? "block" : "none";
         hitung();
     }
+
+    $("cariPesanan").addEventListener("input", render);
 
     /* ===== tab ===== */
     document.querySelectorAll(".pm-tab").forEach(function (tab) {
@@ -507,11 +556,11 @@ if (isset($_GET['json'])) {
 
     /* ===== kirim keputusan ke server ===== */
     function kirim(p, aksi, alasan) {
-        const f = new FormData();
-        f.append("id", p.id);
-        f.append("aksi", aksi);
-        f.append("alasan", alasan);
-        return fetch(URL_PROSES, { method: "POST", body: f, credentials: "same-origin" })
+        /* REST: PATCH /api/pesanan/{id} */
+        return fetch("../api/index.php/pesanan/" + p.id, {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ aksi: aksi, alasan: alasan }), credentials: "same-origin"
+        })
             .then(function (r) { return r.json(); })
             .then(function (j) {
                 if (!j.ok) { alert(j.pesan || "Gagal menyimpan."); return false; }
@@ -546,7 +595,7 @@ if (isset($_GET['json'])) {
         isi.appendChild(head);
 
         const g = el("div", "pm-grid");
-        g.appendChild(item("Nama Pelanggan", p.nama));
+        g.appendChild(item("Nama Pelanggan", p.pelanggan_saya && p.pelanggan_saya !== p.nama ? p.pelanggan_saya + " (dipesan oleh " + p.nama + ")" : p.nama));
         g.appendChild(item("No. Telepon", p.telepon));
         g.appendChild(item("Nama Salon", p.salon));
         g.appendChild(item("Tanggal Booking", p.tanggal));
@@ -580,18 +629,19 @@ if (isset($_GET['json'])) {
             k.appendChild(document.createTextNode("Pelanggan belum mengunggah bukti transfer."));
             isi.appendChild(k);
         } else if (/\.pdf$/i.test(p.bukti)) {
-            const lnk = document.createElement("a");
-            lnk.href = p.bukti;
-            lnk.target = "_blank";
-            lnk.rel = "noopener";
-            lnk.textContent = "Buka bukti transfer (PDF)";
+            const lnk = document.createElement("button");
+            lnk.type = "button";
+            lnk.textContent = "Lihat bukti transfer (PDF)";
             lnk.className = "pm-btn tolak";
+            lnk.addEventListener("click", function () { perbesar(p.bukti); });
             isi.appendChild(lnk);
         } else {
             const img = document.createElement("img");
             img.className = "pm-gambar";
             img.alt = "Bukti Transfer";
             img.src = p.bukti;
+            img.title = "Klik untuk memperbesar";
+            img.addEventListener("click", function () { perbesar(p.bukti); });
 
             const kosong = el("div", "pm-gambar-kosong");
             kosong.innerHTML = IKON.gambar;
@@ -607,7 +657,8 @@ if (isset($_GET['json'])) {
 
         const rincian = el("div");
         rincian.style.marginTop = "22px";
-        rincian.appendChild(baris("Total Pembayaran", rupiah(p.total), true));
+        if (p.jml_saya < p.items.length) rincian.appendChild(baris("Bagian Anda", rupiah(p.bagian), false));
+        rincian.appendChild(baris("Total Pembayaran (seluruh reservasi)", rupiah(p.total), true));
         isi.appendChild(rincian);
 
         if (p.status === "ditolak" && p.alasan) {
@@ -673,10 +724,13 @@ if (isset($_GET['json'])) {
     });
 
     document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && terbuka) tutupModal();
+        if (e.key === "Escape") {
+            if ($("zoom").classList.contains("show")) { $("zoom").classList.remove("show"); return; }
+            if (terbuka) tutupModal();
+        }
     });
 
-    /* ===== notifikasi pesanan baru (cek ke server tiap 20 detik) ===== */
+    /* ===== REST: GET /api/pesanan (awal + cek pesanan baru tiap 5 detik) ===== */
     let timerToast = null;
 
     function tampilToast() {
@@ -686,24 +740,34 @@ if (isset($_GET['json'])) {
         timerToast = setTimeout(function () { t.classList.remove("show"); }, 4500);
     }
 
-    function cekBaru() {
+    function muat() {
         if (terbuka) return;                         // jangan ganggu saat rincian dibuka
-        fetch("detail_booking.php?json=1", { credentials: "same-origin" })
-            .then(function (r) { return r.json(); })
+        fetch(new URL("../api/index.php/pesanan", location.href), { credentials: "same-origin" })
+            .then(function (r) {
+                if (r.status === 401) { window.location.href = "../login.php"; throw new Error("401"); }
+                return r.json();
+            })
             .then(function (j) {
                 if (!j.ok) return;
+                const sidik = JSON.stringify(j.pesanan);
+                if (dimuat && sidik === terakhir) return;      // tidak ada perubahan
+                terakhir = sidik;
+
                 const lama = {};
                 PESANAN.forEach(function (p) { lama[p.id] = true; });
-                const adaBaru = j.pesanan.some(function (p) { return !lama[p.id]; });
+                const adaBaru = dimuat && j.pesanan.some(function (p) { return !lama[p.id]; });
+
                 PESANAN = j.pesanan;
+                dimuat = true;
                 render();
                 if (adaBaru) tampilToast();
             })
             .catch(function () {});
     }
-    setInterval(cekBaru, 20000);
+    setInterval(muat, 5000);
 
     render();
+    muat();
 
 })();
 
